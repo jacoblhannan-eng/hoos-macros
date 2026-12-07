@@ -1,9 +1,9 @@
 // Offline support: app shell cache-first, menu/exchange data network-first.
-const VERSION = 'hm-v3';
+const VERSION = 'hm-v4';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/ui.js', 'js/store.js', 'js/nutrients.js', 'js/charts.js', 'js/scanner.js',
-  'js/views/today.js', 'js/views/dining.js', 'js/views/exchange.js', 'js/views/search.js', 'js/views/trends.js', 'js/views/settings.js', 'js/views/favorites.js',
+  'js/views/today.js', 'js/views/dining.js', 'js/views/exchange.js', 'js/views/search.js', 'js/views/trends.js', 'js/views/settings.js', 'js/views/favorites.js', 'js/views/workouts.js',
   'icons/icon-192.png', 'icons/apple-touch-icon.png',
 ];
 

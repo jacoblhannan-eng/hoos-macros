@@ -4,6 +4,7 @@ import { renderDining } from './views/dining.js';
 import { renderExchange } from './views/exchange.js';
 import { renderSearch } from './views/search.js';
 import { renderTrends } from './views/trends.js';
+import { renderWorkouts } from './views/workouts.js';
 import { renderSettings } from './views/settings.js';
 
 const TABS = [
@@ -11,10 +12,11 @@ const TABS = [
   { id: 'dining', label: 'Dining', icon: 'M7 3v8m-3-8v5a3 3 0 0 0 6 0V3M7 11v10M17 3c-2 2-3 5-3 8h3v10', render: renderDining },
   { id: 'exchange', label: 'Exchange', icon: 'M4 8h13l-3-3M20 16H7l3 3', render: renderExchange },
   { id: 'search', label: 'Search', icon: 'M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14zm5-2 4 4', render: renderSearch },
+  { id: 'workout', label: 'Workout', icon: 'M6.5 7v10M3.5 9.5v5M17.5 7v10M20.5 9.5v5M6.5 12h11', render: renderWorkouts },
   { id: 'trends', label: 'Trends', icon: 'M4 20V10m6 10V4m6 16v-7m4 7H3', render: renderTrends },
 ];
 const VIEWS = { ...Object.fromEntries(TABS.map(t => [t.id, t.render])), settings: renderSettings };
-const TITLES = { today: 'Hoos Macros', dining: 'Dining Halls', exchange: 'Meal Exchange', search: 'Search Foods', trends: 'Trends', settings: 'Settings' };
+const TITLES = { today: 'Hoos Macros', dining: 'Dining Halls', exchange: 'Meal Exchange', search: 'Search Foods', workout: 'Workouts', trends: 'Trends', settings: 'Settings' };
 
 const main = document.getElementById('view');
 const title = document.getElementById('title');

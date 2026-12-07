@@ -10,6 +10,13 @@ const DEFAULT = {
   manualNutrition: {},         // {itemId: n} – for exchange items with no published numbers
   favorites: [],               // [{fid, kind: 'snack'|'exchange', name, place, serving, n, qty, parts, missing}]
   seeded: {},                  // one-time setup flags
+  workouts: [],                // [{id, date, split, time, exercises: [{name, sets: [{w, reps}]}]}]  weights in lb
+  splits: {
+    push: ['Bench-press', 'Tricep pushdowns', 'Skull crushers', 'Lateral raises', 'Weighted crunches'],
+    pull: ['Pullups', 'Lat-Pulldowns', 'T-Bar Rows', 'Preacher Curls', 'Hammer Curls', 'Rear Delt Fly'],
+    legs: ['Hack Squat', 'Leg Press', 'Hamstring Curls', 'Leg Extensions', 'Calf Raises'],
+  },
+  bodyweightLifts: ['Pullups'], // weight field = added lb (0 = bodyweight, negative = assisted)
   settings: { usdaKey: '' },
 };
 
@@ -125,3 +132,15 @@ function seedFavorites() {
   state.seeded.snacks1 = true;
   localStorage.setItem(KEY, JSON.stringify(state));
 }
+
+// ---- workouts ----
+export function newWorkout(split, date = todayISO()) {
+  const w = { id: uid(), date, split, time: Date.now(), exercises: state.splits[split].map(name => ({ name, sets: [] })) };
+  update(s => { s.workouts.push(w); });
+  return w;
+}
+export const getWorkout = id => state.workouts.find(w => w.id === id);
+export function saveWorkout(id, fn) { update(s => { const w = s.workouts.find(x => x.id === id); if (w) fn(w); }); }
+export function removeWorkout(id) { update(s => { s.workouts = s.workouts.filter(w => w.id !== id); }); }
+export const setsDone = ex => ex.sets.filter(st => st.reps > 0);
+export const workoutsOn = date => state.workouts.filter(w => w.date === date && w.exercises.some(e => setsDone(e).length));

@@ -1,6 +1,7 @@
 // Trends: daily chart per nutrient, weekly averages, table views.
 import { h, clear, segmented, emptyState } from '../ui.js';
-import { getState, todayISO, shiftISO } from '../store.js';
+import { getState, todayISO, shiftISO, workoutsOn } from '../store.js';
+import { splitName } from './workouts.js';
 import { BY_KEY, totals, effectiveTargets, fmt, unit } from '../nutrients.js';
 import { dailyChart } from '../charts.js';
 
@@ -66,21 +67,25 @@ export function renderTrends(root) {
     return win.length ? mean(win.map(d => d.sum[key] || 0)) : null;
   });
   const target = BY_KEY[key].kind === 'info' ? null : t[key];
+  const marks = days.map(d => { const w = workoutsOn(d.date); return w.length ? w.map(x => splitName(x.split)).join(' + ') + ' workout' : null; });
+  const anyMarks = marks.some(Boolean);
   const fv = v => `${fmt(v, key)} ${unit(key)}`;
   root.append(h('section', { class: 'card chart-card' },
     h('h3', { text: `${BY_KEY[key].label} per day` }),
     h('div', { class: 'legend' },
       h('span', {}, h('span', { class: 'sw sw-bar', 'aria-hidden': 'true' }), 'Daily total'),
       h('span', {}, h('span', { class: 'sw sw-line', 'aria-hidden': 'true' }), '7-day average'),
-      target ? h('span', {}, h('span', { class: 'sw sw-target', 'aria-hidden': 'true' }), BY_KEY[key].kind === 'limit' ? 'Limit' : 'Target') : null),
-    dailyChart({ days: series, avg: rolling, target, label: BY_KEY[key].label, formatValue: fv }),
+      target ? h('span', {}, h('span', { class: 'sw sw-target', 'aria-hidden': 'true' }), BY_KEY[key].kind === 'limit' ? 'Limit' : 'Target') : null,
+      anyMarks ? h('span', {}, h('span', { class: 'sw sw-mark', 'aria-hidden': 'true' }), 'Workout day') : null),
+    dailyChart({ days: series, avg: rolling, target, label: BY_KEY[key].label, formatValue: fv, marks }),
     h('details', { class: 'table-view' }, h('summary', { text: 'Show as table' }),
       h('table', { class: 'dtable' },
-        h('thead', {}, h('tr', {}, h('th', { text: 'Day' }), h('th', { text: BY_KEY[key].label }), h('th', { text: '7-day avg' }))),
+        h('thead', {}, h('tr', {}, h('th', { text: 'Day' }), h('th', { text: BY_KEY[key].label }), h('th', { text: '7-day avg' }), anyMarks ? h('th', { text: 'Workout' }) : null)),
         h('tbody', {}, [...days].reverse().map((d, i) => {
           const r = rolling[days.length - 1 - i];
           return h('tr', {}, h('td', { text: new Date(d.date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) }),
-            h('td', { text: d.logged ? fv(d.sum[key] || 0) : '—' }), h('td', { text: r != null ? fv(r) : '—' }));
+            h('td', { text: d.logged ? fv(d.sum[key] || 0) : '—' }), h('td', { text: r != null ? fv(r) : '—' }),
+            anyMarks ? h('td', { text: (marks[days.length - 1 - i] || '').replace(' workout', '') || '—' }) : null);
         }))))));
 
   // weekly averages

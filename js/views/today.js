@@ -3,6 +3,8 @@ import { h, clear, put, openSheet, stepper, macroLine, nutritionTable, toast, em
 import { getState, entriesFor, todayISO, shiftISO, updateEntry, removeEntry, addEntry } from '../store.js';
 import { NUTRIENTS, BY_KEY, totals, effectiveTargets, fmt, unit } from '../nutrients.js';
 import { starButton } from './favorites.js';
+import { workoutsOn } from '../store.js';
+import { workoutSummary, splitName, nextSplit, openWorkoutLater, plural } from './workouts.js';
 
 const ui = { date: null };
 
@@ -78,6 +80,24 @@ export function renderToday(root, go) {
     const macros = h('section', { class: 'card grid-meters' },
       ['carbs', 'fat', 'addedSugar', 'sodium', 'satFat', 'sugar'].map(k => meter(k, sum[k] || 0, BY_KEY[k].kind === 'info' ? null : t[k], { reported: reported[k], count })));
     root.append(macros);
+
+    // workouts that day
+    const lifts = workoutsOn(ui.date);
+    if (lifts.length) {
+      root.append(h('ul', { class: 'rows workout-strip' }, lifts.map(w => {
+        const s = workoutSummary(w);
+        return h('li', {}, h('button', { class: 'row-btn', onclick: () => { openWorkoutLater(w.id); go('workout'); } },
+          h('span', { class: 'lift-icon', 'aria-hidden': 'true', text: '🏋️' }),
+          h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: `${splitName(w.split)} workout` }),
+            h('span', { class: 'row-sub', text: `${plural(s.exercises, 'exercise')} · ${plural(s.sets, 'set')}` })),
+          s.prs ? h('span', { class: 'pr-badge', text: `${s.prs} PR${s.prs > 1 ? 's' : ''}` }) : null,
+          h('span', { class: 'row-add', 'aria-hidden': 'true', text: '›' })));
+      })));
+    } else if (isToday) {
+      root.append(h('div', { class: 'workout-cta' },
+        h('span', { class: 'muted small', text: 'No workout logged today.' }),
+        h('button', { class: 'btn small', onclick: () => go('workout') }, `Start ${splitName(nextSplit())} day ›`)));
+    }
 
     // the day's log
     const head = h('div', { class: 'section-head' }, h('h3', { text: `Food log${entries.length ? ` · ${entries.length}` : ''}` }));
