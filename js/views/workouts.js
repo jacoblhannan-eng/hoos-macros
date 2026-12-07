@@ -24,6 +24,74 @@ const loadOf = (name, set) => {
   if (isBW(name)) { const bw = bodyLb(); return bw ? bw + (set.w || 0) : null; }
   return set.w;
 };
+// ---- calories burned (estimate) ----
+// Two parts per set, both "net" (above what you'd burn sitting anyway):
+//  1) lifting work: load × g × range of motion × reps, divided by ~25% muscle efficiency
+//  2) session time: Compendium of Physical Activities code 02052 (resistance training,
+//     multiple exercises, 8–15 reps) = 3.5 MET, i.e. 2.5 MET above rest, for the set + rest after it.
+const ROM_M = { // approx. distance the weight travels per rep (m)
+  'Bench-press': 0.42, 'Tricep pushdowns': 0.35, 'Skull crushers': 0.35, 'Lateral raises': 0.5, 'Weighted crunches': 0.15,
+  'Pullups': 0.6, 'Lat-Pulldowns': 0.6, 'T-Bar Rows': 0.35, 'Preacher Curls': 0.4, 'Hammer Curls': 0.4, 'Rear Delt Fly': 0.5,
+  'Hack Squat': 0.5, 'Leg Press': 0.45, 'Hamstring Curls': 0.35, 'Leg Extensions': 0.35, 'Calf Raises': 0.1,
+};
+const BODY_MOVES = { 'Hack Squat': 0.85 }; // share of body mass that also rises each rep
+const EFFICIENCY = 0.25, SEC_PER_REP = 3, NET_MET = 2.5, KCAL_PER_J = 1 / 4184;
+export const restMin = () => getState().settings.restMin ?? 2;
+const bodyKg = () => getState().profile?.weightKg || null;
+const romOf = name => ROM_M[name] ?? 0.4;
+function setKcal(name, set) {
+  const kg = bodyKg() || 70;
+  let loadLb = isBW(name) ? kg * 2.20462 + (set.w || 0) : (set.w || 0) + (BODY_MOVES[name] || 0) * kg * 2.20462;
+  const loadKg = Math.max(0, loadLb) / 2.20462;
+  const workKcal = (loadKg * 9.81 * romOf(name) * set.reps) / EFFICIENCY * KCAL_PER_J;
+  const minutes = (set.reps * SEC_PER_REP) / 60 + restMin();
+  const timeKcal = NET_MET * kg * (minutes / 60);
+  return { workKcal, timeKcal, minutes, loadKg };
+}
+export function workoutBurn(w) {
+  let work = 0, time = 0, minutes = 0;
+  for (const ex of w.exercises) for (const st of setsDone(ex)) { const k = setKcal(ex.name, st); work += k.workKcal; time += k.timeKcal; minutes += k.minutes; }
+  return { kcal: work + time, work, time, minutes };
+}
+const exerciseBurn = ex => setsDone(ex).reduce((n, st) => { const k = setKcal(ex.name, st); return n + k.workKcal + k.timeKcal; }, 0);
+
+export function burnExplainSheet(w, onChange) {
+  const body = h('div');
+  const draw = () => {
+    const b = workoutBurn(w);
+    const kg = bodyKg();
+    // worked example: the heaviest-load set in this workout, or a sample bench set
+    let ex = null;
+    for (const e of w.exercises) for (const st of setsDone(e)) { const k = setKcal(e.name, st); if (!ex || k.loadKg > ex.k.loadKg) ex = { name: e.name, st, k }; }
+    const kgUsed = kg || 70;
+    put(body,
+      h('div', { class: 'tiles' },
+        h('div', { class: 'tile' }, h('div', { class: 'tile-label', text: 'Total' }), h('div', { class: 'tile-value', text: `${r0(b.kcal)} kcal` })),
+        h('div', { class: 'tile' }, h('div', { class: 'tile-label', text: '① Lifting' }), h('div', { class: 'tile-value', text: `${r0(b.work)} kcal` })),
+        h('div', { class: 'tile' }, h('div', { class: 'tile-label', text: '② Time' }), h('div', { class: 'tile-value', text: `${r0(b.time)} kcal` }), h('div', { class: 'muted small', text: `~${r0(b.minutes)} min` }))),
+      h('h3', { class: 'sub-h', text: 'Per set' }),
+      h('div', { class: 'card-flat' },
+        h('p', { class: 'formula' }, '① Lifting = load × 9.81 × distance × reps ÷ 25% ÷ 4184'),
+        h('p', { class: 'formula' }, `② Time = ${NET_MET} MET × body kg × (reps × ${SEC_PER_REP}s + rest) in hours`),
+        h('p', { class: 'formula' }, 'Set total = ① + ②')),
+      ex ? h('div', { class: 'card-flat' },
+        h('p', { class: 'small' }, h('b', { text: `Example: ${ex.name} ${fmtSet(ex.name, ex.st)}` })),
+        h('p', { class: 'formula small', text: `① ${r1(ex.k.loadKg)} kg × 9.81 × ${romOf(ex.name)} m × ${ex.st.reps} ÷ 0.25 ÷ 4184 = ${ex.k.workKcal.toFixed(1)} kcal` }),
+        h('p', { class: 'formula small', text: `② ${NET_MET} × ${r1(kgUsed)} kg × ${ex.k.minutes.toFixed(2)} min ÷ 60 = ${ex.k.timeKcal.toFixed(1)} kcal` }),
+        h('p', { class: 'formula small', text: `= ${(ex.k.workKcal + ex.k.timeKcal).toFixed(1)} kcal for this set` })) : null,
+      h('div', { class: 'field' }, h('span', { class: 'label', text: 'Rest between sets' }),
+        segmented([1, 1.5, 2, 3].map(v => ({ value: v, label: v === 1.5 ? '1½ min' : `${v} min` })), restMin(), v => { update(st => { st.settings.restMin = v; }); draw(); onChange?.(); }, 'Rest between sets')),
+      h('ul', { class: 'muted small explain-list' },
+        h('li', { text: 'Load is kg on the bar or stack. Pullups use your body weight plus added weight; Hack Squat adds most of your body weight because you move it too.' }),
+        h('li', { text: 'Muscles turn only about a quarter of their energy into movement; the rest becomes heat. That is why ① divides by 25%.' }),
+        h('li', { text: 'Most of the burn comes from ② (time), not from how heavy the weight is. Adding 10 lb to a set barely changes it; more sets or a longer session does.' }),
+        h('li', { text: kg ? `Body weight: ${r0(kg * 2.20462)} lb from Settings.` : 'Body weight not set: using 70 kg (154 lb). Add yours in Settings.' }),
+        h('li', { text: 'Net calories, above what you would burn sitting. Treat it as ±30%. It is not added to your calorie target, because your activity level in Settings already counts your training.' })));
+  };
+  draw();
+  openSheet('Calories burned', body);
+}
+
 // Epley: 1RM ≈ load × (1 + reps / 30); a single rep is its own 1RM.
 const e1rm = (load, reps) => (load > 0 && reps > 0 ? (reps === 1 ? load : load * (1 + reps / 30)) : null);
 const r0 = v => Math.round(v);
@@ -190,7 +258,7 @@ function addExerciseSheet(w, onAdded) {
 }
 
 // ---- workout editor ----
-function exerciseCard(w, exIdx, redraw) {
+function exerciseCard(w, exIdx, redraw, onLive) {
   const ex = getWorkout(w.id).exercises[exIdx];
   const name = ex.name, bw = isBW(name);
   const prev = sessionsOf(name, { before: w });
@@ -202,13 +270,16 @@ function exerciseCard(w, exIdx, redraw) {
     const done = setsDone(cur);
     const prs = prSets(name, w, done);
     cur.sets.forEach((st, i) => { if (badges[i]) badges[i].hidden = !prs.has(st); });
+    const k = exerciseBurn(cur);
+    kcalEl.textContent = k ? `≈ ${r0(k)} kcal` : '';
   };
+  const kcalEl = h('span', { class: 'muted small ex-kcal' });
   const setRow = (st, i) => {
     const num = (key, attrs) => h('input', { class: 'input num', type: 'number', step: 'any', value: st[key] ?? '', ...attrs,
       oninput: e => {
         const v = e.target.value === '' ? null : Number(e.target.value);
         saveWorkout(w.id, x => { x.exercises[exIdx].sets[i][key] = Number.isFinite(v) ? v : null; });
-        refreshPR();
+        refreshPR(); onLive?.();
       } });
     const badge = h('span', { class: 'pr-badge', text: 'PR', hidden: true });
     badges[i] = badge;
@@ -224,6 +295,7 @@ function exerciseCard(w, exIdx, redraw) {
   put(card,
     h('div', { class: 'ex-head' },
       h('button', { class: 'ex-name plain', onclick: () => exerciseSheet(name) }, h('h3', { text: name }), h('span', { class: 'muted small', text: 'Progress ›' })),
+      kcalEl,
       h('button', { class: 'icon-btn small-x', 'aria-label': `Remove ${name} from this workout`, onclick: () => {
         if (sets.length && !confirm(`Remove ${name} and its ${sets.length} set(s) from this workout?`)) return;
         saveWorkout(w.id, x => { x.exercises.splice(exIdx, 1); }); redraw();
@@ -249,15 +321,21 @@ function renderEditor(root, w) {
     root.append(h('div', { class: 'toolbar' },
       h('button', { class: 'btn ghost', onclick: () => { ui.editing = null; renderWorkouts(root); } }, '‹ Workouts'),
       h('h2', { class: 'toolbar-title', text: `${splitName(w.split)} · ${fmtDate(w.date, { month: 'short', day: 'numeric' })}` })));
+    const burnVal = h('b');
+    const burnSub = h('span', { class: 'muted small' });
+    const live = () => { const b = workoutBurn(getWorkout(w.id)); burnVal.textContent = `≈ ${r0(b.kcal)} kcal burned`; burnSub.textContent = b.kcal ? ` · ~${r0(b.minutes)} min` : ''; };
+    root.append(h('button', { class: 'burn-bar', onclick: () => burnExplainSheet(getWorkout(w.id), live) },
+      h('span', { 'aria-hidden': 'true', text: '🔥 ' }), burnVal, burnSub, h('span', { class: 'burn-how', text: 'How? ›' })));
+    live();
     root.append(h('p', { class: 'muted small pad-x', text: 'Weights in lb. Tap “+ Add set”, then type weight × reps. It saves as you type.' }));
-    w.exercises.forEach((_, i) => root.append(exerciseCard(w, i, draw)));
+    w.exercises.forEach((_, i) => root.append(exerciseCard(w, i, draw, live)));
     root.append(h('div', { class: 'pad' }, h('button', { class: 'btn block', onclick: () => addExerciseSheet(w, draw) }, '+ Add exercise')));
     const date = h('input', { class: 'input slim', type: 'date', value: w.date, max: todayISO(), onchange: e => { if (e.target.value) { saveWorkout(w.id, x => { x.date = e.target.value; }); draw(); } } });
     root.append(h('div', { class: 'pad' },
       h('button', { class: 'btn primary block', onclick: () => {
         const s = workoutSummary(getWorkout(w.id));
         if (!s.sets) { removeWorkout(w.id); toast('Nothing logged, so the workout was discarded'); }
-        else toast(`Saved: ${plural(s.exercises, 'exercise')}, ${plural(s.sets, 'set')}${s.prs ? ` · ${s.prs} PR${s.prs > 1 ? 's' : ''} 🎉` : ''}`);
+        else toast(`Saved: ${plural(s.sets, 'set')} · ≈${r0(workoutBurn(getWorkout(w.id)).kcal)} kcal${s.prs ? ` · ${s.prs} PR${s.prs > 1 ? 's' : ''} 🎉` : ''}`);
         ui.editing = null; renderWorkouts(root);
       } }, 'Finish workout'),
       h('details', { class: 'more-opts' }, h('summary', { text: 'More options' }),
@@ -308,7 +386,7 @@ export function renderWorkouts(root) {
     const s = workoutSummary(w);
     return h('li', {}, h('button', { class: 'row-btn', onclick: () => { ui.editing = w.id; renderWorkouts(root); window.scrollTo(0, 0); } },
       h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: fmtDate(w.date) }),
-        h('span', { class: 'row-sub', text: `${plural(s.exercises, 'exercise')} · ${plural(s.sets, 'set')}` })),
+        h('span', { class: 'row-sub', text: `${plural(s.exercises, 'exercise')} · ${plural(s.sets, 'set')} · ≈${r0(workoutBurn(w).kcal)} kcal` })),
       s.prs ? h('span', { class: 'pr-badge', text: `${s.prs} PR${s.prs > 1 ? 's' : ''}` }) : null,
       h('span', { class: 'row-add', 'aria-hidden': 'true', text: '›' })));
   })));

@@ -4,7 +4,7 @@ import { getState, entriesFor, todayISO, shiftISO, updateEntry, removeEntry, add
 import { NUTRIENTS, BY_KEY, totals, effectiveTargets, fmt, unit } from '../nutrients.js';
 import { starButton } from './favorites.js';
 import { workoutsOn } from '../store.js';
-import { workoutSummary, splitName, nextSplit, openWorkoutLater, plural } from './workouts.js';
+import { workoutSummary, workoutBurn, splitName, nextSplit, openWorkoutLater, plural } from './workouts.js';
 
 const ui = { date: null };
 
@@ -89,7 +89,7 @@ export function renderToday(root, go) {
         return h('li', {}, h('button', { class: 'row-btn', onclick: () => { openWorkoutLater(w.id); go('workout'); } },
           h('span', { class: 'lift-icon', 'aria-hidden': 'true', text: '🏋️' }),
           h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: `${splitName(w.split)} workout` }),
-            h('span', { class: 'row-sub', text: `${plural(s.exercises, 'exercise')} · ${plural(s.sets, 'set')}` })),
+            h('span', { class: 'row-sub', text: `${plural(s.exercises, 'exercise')} · ${plural(s.sets, 'set')} · ≈${Math.round(workoutBurn(w).kcal)} kcal burned` })),
           s.prs ? h('span', { class: 'pr-badge', text: `${s.prs} PR${s.prs > 1 ? 's' : ''}` }) : null,
           h('span', { class: 'row-add', 'aria-hidden': 'true', text: '›' })));
       })));

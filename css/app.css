@@ -351,3 +351,8 @@ li.on .radio { border: 6px solid var(--orange); }
 .workout-strip .row-btn { gap: 10px; }
 .lift-icon { font-size: 1.3rem; }
 .workout-cta { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 12px; padding: 8px 8px 8px 14px; background: var(--card); border-radius: var(--radius); box-shadow: 0 0 0 1px var(--line); }
+.burn-bar { display: flex; align-items: baseline; gap: 2px; width: calc(100% - 24px); margin: 4px 12px 8px; padding: 12px 14px; border: 0; border-radius: var(--radius); background: var(--card); box-shadow: 0 0 0 1px var(--line); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.burn-how { margin-left: auto; color: var(--accent); font-size: .85rem; }
+.ex-kcal { margin-left: auto; white-space: nowrap; }
+.explain-list { padding-left: 18px; margin: 12px 0 0; }
+.explain-list li { margin: 4px 0; }

@@ -17,7 +17,7 @@ const DEFAULT = {
     legs: ['Hack Squat', 'Leg Press', 'Hamstring Curls', 'Leg Extensions', 'Calf Raises'],
   },
   bodyweightLifts: ['Pullups'], // weight field = added lb (0 = bodyweight, negative = assisted)
-  settings: { usdaKey: '' },
+  settings: { usdaKey: '', restMin: 2 },
 };
 
 let state = load();
