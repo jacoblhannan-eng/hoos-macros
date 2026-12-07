@@ -8,6 +8,14 @@ const HALLS = [
 ];
 
 let menuCache = null;
+let extrasCache = null;
+// Standing items UVA Dine doesn't post online (e.g. soft serve), merged into every meal.
+async function loadExtras() {
+  if (extrasCache) return extrasCache;
+  try { extrasCache = await (await fetch('data/extras.json', { cache: 'no-cache' })).json(); }
+  catch { extrasCache = { locations: {} }; }
+  return extrasCache;
+}
 let menuLoadedAt = 0;
 export async function loadMenus(force = false) {
   if (menuCache && !force && Date.now() - menuLoadedAt < 10 * 60 * 1000) return menuCache;
@@ -68,7 +76,8 @@ export function itemSheet(item, place, { onAdd } = {}) {
       }, 'Portion')) : null,
     h('div', { class: 'field row' }, h('span', { class: 'label', text: 'How much' }), stepper(qty, v => { qty = v; render(); })),
     live,
-    item.allergens ? h('p', { class: 'muted small', text: item.allergens }) : null);
+    item.allergens ? h('p', { class: 'muted small', text: item.allergens }) : null,
+    item.source ? h('p', { class: 'muted small', text: 'Nutrition: ' + item.source }) : null);
   render();
   const sheet = openSheet(item.name, body, {
     footer: h('button', { class: 'btn primary block', onclick: () => {
@@ -94,7 +103,8 @@ export async function renderDining(root) {
   const status = h('div', { class: 'muted pad', text: 'Loading menus…' });
   root.append(status);
   let data;
-  try { data = await loadMenus(); } catch (e) {
+  let extras = { locations: {} };
+  try { [data, extras] = await Promise.all([loadMenus(), loadExtras()]); } catch (e) {
     put(root, emptyState("Couldn't load the dining menus. Check your connection and try again.",
       h('button', { class: 'btn', onclick: () => renderDining(root), text: 'Retry' })));
     return;
@@ -136,7 +146,8 @@ export async function renderDining(root) {
     root.append(list);
     const period = loc.periods.find(p => p.name === ui.period);
     const allDay = ui.period !== 'All Day' ? loc.periods.find(p => p.name === 'All Day') : null;
-    const stations = [...period.stations, ...(allDay ? allDay.stations.map(s => ({ ...s, name: s.name + ' (all day)', allDay: true })) : [])];
+    const standing = (extras.locations?.[ui.hall] || []).map(s => ({ ...s, name: s.name + ' (always)' }));
+    const stations = [...period.stations, ...(allDay ? allDay.stations.map(s => ({ ...s, name: s.name + ' (all day)', allDay: true })) : []), ...standing];
 
     function drawList() {
       clear(list);
@@ -146,10 +157,11 @@ export async function renderDining(root) {
         const items = q ? st.items.filter(i => i.name.toLowerCase().includes(q) || st.name.toLowerCase().includes(q)) : st.items;
         if (!items.length) continue;
         shown += items.length;
-        const place = `${hallLabel} · ${st.name.replace(' (all day)', '')}`;
+        const place = `${hallLabel} · ${st.name.replace(/ \((all day|always)\)$/, '')}`;
         const open = q || ui.openStations.has(st.name) || (stations.length <= 3);
         const details = h('details', { class: 'station', open },
           h('summary', {}, h('span', { text: st.name }), h('span', { class: 'count', text: String(items.length) })),
+          st.note ? h('p', { class: 'muted small station-note', text: st.note }) : null,
           h('ul', { class: 'rows' }, items.map(i => itemRow(i, place))));
         details.addEventListener('toggle', () => { if (details.open) ui.openStations.add(st.name); else ui.openStations.delete(st.name); });
         list.append(details);

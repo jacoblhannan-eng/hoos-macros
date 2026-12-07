@@ -18,6 +18,7 @@ Your logs stay on your phone (localStorage). Use *Settings › Export backup* no
 | Daily menu pull | GitHub Actions (`.github/workflows/update-and-deploy.yml`), ~4:20am and ~10:35am Eastern |
 | Menu data | `data/menus/latest.json` (+ last 21 days) |
 | Meal exchange menus + nutrition | `data/exchanges.json` (hand-curated, see below) |
+| Standing items UVA Dine doesn't post (soft serve) | `data/extras.json`, shown at every meal |
 
 `scripts/scrape-menus.mjs` opens each location's page on virginia.mydininghub.com in headless Chromium, records the menu data the page loads for every meal period, and writes it to `data/menus/`.
 

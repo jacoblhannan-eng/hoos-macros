@@ -1,0 +1,191 @@
+{
+ "note": "Items the dining halls always have that UVA Dine doesn't list on its online menu.",
+ "locations": {
+  "fresh-food-company": [
+   {
+    "name": "Soft Serve",
+    "always": true,
+    "note": "Not on UVA Dine's posted menu. Nutrition is USDA's average for soft-serve ice cream; a typical dining-hall swirl is ½–1 cup.",
+    "items": [
+     {
+      "id": "extra-softserve-vanilla",
+      "name": "Vanilla Soft Serve",
+      "desc": "Self-serve machine",
+      "serving": "½ cup (≈86 g)",
+      "n": {
+       "protein": 4.1,
+       "fat": 4.2,
+       "carbs": 25.3,
+       "kcal": 154.8,
+       "sugar": 19.0,
+       "fiber": 0.3,
+       "calcium": 138.5,
+       "iron": 0.2,
+       "magnesium": 12.0,
+       "potassium": 178.9,
+       "sodium": 63.6,
+       "zinc": 0.6,
+       "vitA": 110.1,
+       "vitD": 0.1,
+       "vitC": 1.0,
+       "b12": 0.4,
+       "folate": 5.2,
+       "chol": 23.2,
+       "satFat": 2.5
+      },
+      "source": "USDA FoodData Central (FNDDS), per ½ cup"
+     },
+     {
+      "id": "extra-softserve-chocolate",
+      "name": "Chocolate Soft Serve",
+      "desc": "Self-serve machine",
+      "serving": "½ cup (≈86 g)",
+      "n": {
+       "protein": 4.3,
+       "fat": 6.2,
+       "carbs": 22.1,
+       "kcal": 160.8,
+       "sugar": 21.3,
+       "fiber": 0.7,
+       "calcium": 136.7,
+       "iron": 0.6,
+       "magnesium": 17.2,
+       "potassium": 146.2,
+       "sodium": 61.1,
+       "zinc": 0.4,
+       "vitA": 61.1,
+       "vitD": 0.1,
+       "vitC": 1.0,
+       "b12": 0.1,
+       "folate": 3.4,
+       "chol": 24.1,
+       "satFat": 3.8
+      },
+      "source": "USDA FoodData Central (FNDDS), per ½ cup"
+     },
+     {
+      "id": "extra-softserve-twist",
+      "name": "Twist Soft Serve (vanilla + chocolate)",
+      "desc": "Half vanilla, half chocolate",
+      "serving": "½ cup (≈86 g)",
+      "n": {
+       "calcium": 137.6,
+       "satFat": 3.1,
+       "magnesium": 14.6,
+       "vitA": 85.6,
+       "protein": 4.2,
+       "kcal": 157.8,
+       "chol": 23.6,
+       "fiber": 0.5,
+       "b12": 0.3,
+       "sugar": 20.1,
+       "vitD": 0.1,
+       "fat": 5.2,
+       "carbs": 23.7,
+       "sodium": 62.4,
+       "iron": 0.4,
+       "zinc": 0.5,
+       "potassium": 162.5,
+       "vitC": 1.0,
+       "folate": 4.3
+      },
+      "source": "USDA FoodData Central (FNDDS), per ½ cup"
+     }
+    ]
+   }
+  ],
+  "observatory-hill-dining-room": [
+   {
+    "name": "Soft Serve",
+    "always": true,
+    "note": "Not on UVA Dine's posted menu. Nutrition is USDA's average for soft-serve ice cream; a typical dining-hall swirl is ½–1 cup.",
+    "items": [
+     {
+      "id": "extra-softserve-vanilla",
+      "name": "Vanilla Soft Serve",
+      "desc": "Self-serve machine",
+      "serving": "½ cup (≈86 g)",
+      "n": {
+       "protein": 4.1,
+       "fat": 4.2,
+       "carbs": 25.3,
+       "kcal": 154.8,
+       "sugar": 19.0,
+       "fiber": 0.3,
+       "calcium": 138.5,
+       "iron": 0.2,
+       "magnesium": 12.0,
+       "potassium": 178.9,
+       "sodium": 63.6,
+       "zinc": 0.6,
+       "vitA": 110.1,
+       "vitD": 0.1,
+       "vitC": 1.0,
+       "b12": 0.4,
+       "folate": 5.2,
+       "chol": 23.2,
+       "satFat": 2.5
+      },
+      "source": "USDA FoodData Central (FNDDS), per ½ cup"
+     },
+     {
+      "id": "extra-softserve-chocolate",
+      "name": "Chocolate Soft Serve",
+      "desc": "Self-serve machine",
+      "serving": "½ cup (≈86 g)",
+      "n": {
+       "protein": 4.3,
+       "fat": 6.2,
+       "carbs": 22.1,
+       "kcal": 160.8,
+       "sugar": 21.3,
+       "fiber": 0.7,
+       "calcium": 136.7,
+       "iron": 0.6,
+       "magnesium": 17.2,
+       "potassium": 146.2,
+       "sodium": 61.1,
+       "zinc": 0.4,
+       "vitA": 61.1,
+       "vitD": 0.1,
+       "vitC": 1.0,
+       "b12": 0.1,
+       "folate": 3.4,
+       "chol": 24.1,
+       "satFat": 3.8
+      },
+      "source": "USDA FoodData Central (FNDDS), per ½ cup"
+     },
+     {
+      "id": "extra-softserve-twist",
+      "name": "Twist Soft Serve (vanilla + chocolate)",
+      "desc": "Half vanilla, half chocolate",
+      "serving": "½ cup (≈86 g)",
+      "n": {
+       "calcium": 137.6,
+       "satFat": 3.1,
+       "magnesium": 14.6,
+       "vitA": 85.6,
+       "protein": 4.2,
+       "kcal": 157.8,
+       "chol": 23.6,
+       "fiber": 0.5,
+       "b12": 0.3,
+       "sugar": 20.1,
+       "vitD": 0.1,
+       "fat": 5.2,
+       "carbs": 23.7,
+       "sodium": 62.4,
+       "iron": 0.4,
+       "zinc": 0.5,
+       "potassium": 162.5,
+       "vitC": 1.0,
+       "folate": 4.3
+      },
+      "source": "USDA FoodData Central (FNDDS), per ½ cup"
+     }
+    ]
+   }
+  ]
+ }
+}

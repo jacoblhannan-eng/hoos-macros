@@ -157,6 +157,7 @@ code { font-size: .78rem; background: var(--accent-wash); padding: 1px 4px; bord
 .station[open] summary::after { transform: rotate(-90deg); }
 .station summary .count { margin-left: auto; color: var(--ink-2); font-weight: 500; font-size: .85rem; }
 .station .rows { border-top: 1px solid var(--line); }
+.station-note { margin: 0; padding: 0 16px 10px; }
 .cards { list-style: none; padding: 0 12px; margin: 0; display: grid; gap: 10px; }
 .card-btn { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 3px; padding: 16px; border-radius: var(--radius); border: 0; background: var(--card); box-shadow: 0 0 0 1px var(--line); cursor: pointer; border-left: 4px solid var(--orange); }
 .card-title { font-weight: 700; font-size: 1.05rem; }
