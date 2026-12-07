@@ -294,3 +294,13 @@ li.on .radio { border: 6px solid var(--orange); }
 
 @media (min-width: 700px) { .sheet { border-radius: 18px; margin-bottom: 24px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Favorites */
+.favs { margin-bottom: 6px; }
+.star, .star-btn.on { color: var(--orange); }
+.star-btn { flex: none; }
+.fav-row { padding: 0 12px 0 16px; gap: 10px; }
+.row-main.plain { background: none; border: 0; text-align: left; padding: 11px 0; cursor: pointer; color: inherit; font: inherit; flex: 1; min-width: 0; }
+.quick-add { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--orange); background: none; border: 1.5px solid currentColor; font-size: 22px; font-weight: 700; cursor: pointer; }
+.quick-add:active { background: var(--orange); color: #fff; }
+.fav-tools { margin-top: 12px; }

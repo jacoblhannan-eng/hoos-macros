@@ -8,10 +8,13 @@ const DEFAULT = {
   customFoods: [],             // [{id, name, serving, n}]
   recents: [],                 // [{...food snapshot}] newest first
   manualNutrition: {},         // {itemId: n} – for exchange items with no published numbers
+  favorites: [],               // [{fid, kind: 'snack'|'exchange', name, place, serving, n, qty, parts, missing}]
+  seeded: {},                  // one-time setup flags
   settings: { usdaKey: '' },
 };
 
 let state = load();
+seedFavorites();
 const listeners = new Set();
 
 function load() {
@@ -75,6 +78,50 @@ export function importJSON(text) {
   const data = parsed.data || parsed;
   if (!data || typeof data !== 'object' || !('log' in data)) throw new Error('Not a Hoos Macros backup file');
   state = { ...structuredClone(DEFAULT), ...data };
+  seedFavorites();
   save();
 }
 export function resetAll() { state = structuredClone(DEFAULT); save(); }
+
+// ---------- favorites ----------
+const favKey = f => `${(f.name || '').toLowerCase()}|${(f.place || '').toLowerCase()}|${(f.serving || '').toLowerCase()}`;
+export const favoriteKind = food => (food.source === 'exchange' ? 'exchange' : 'snack');
+export function findFavorite(food) { return state.favorites.find(f => favKey(f) === favKey(food)); }
+export function addFavorite(food, qty = 1) {
+  const existing = findFavorite(food);
+  if (existing) return existing;
+  const fav = {
+    fid: 'fav:' + uid(), kind: favoriteKind(food), name: food.name, place: food.place || '', source: food.source || 'custom',
+    serving: food.serving || '', n: food.n || {}, qty, parts: food.parts, refId: food.id || null,
+  };
+  update(s => { s.favorites.push(fav); });
+  return fav;
+}
+export function updateFavorite(fid, patch) { update(s => { const f = s.favorites.find(x => x.fid === fid); if (f) Object.assign(f, patch); }); }
+export function removeFavorite(fid) { update(s => { s.favorites = s.favorites.filter(f => f.fid !== fid); }); }
+export function moveFavorite(fid, dir) {
+  update(s => {
+    const i = s.favorites.findIndex(f => f.fid === fid); if (i < 0) return;
+    const kind = s.favorites[i].kind;
+    let j = i + dir;
+    while (j >= 0 && j < s.favorites.length && s.favorites[j].kind !== kind) j += dir;
+    if (j < 0 || j >= s.favorites.length) return;
+    [s.favorites[i], s.favorites[j]] = [s.favorites[j], s.favorites[i]];
+  });
+}
+
+// Snacks set up for this user on first run (label data: Open Food Facts).
+function seedFavorites() {
+  state.favorites ||= [];
+  state.seeded ||= {};
+  if (state.seeded.snacks1) return;
+  state.favorites.push(
+    { fid: 'fav:seed-granola', kind: 'snack', source: 'off', name: 'Kirkland Signature Soft & Chewy Granola Bar', place: 'Costco', serving: '1 bar (24 g)', qty: 1,
+      n: { kcal: 100, protein: 1, carbs: 18, fat: 3, fiber: 1, sugar: 7, addedSugar: 7, sodium: 35, satFat: 1, transFat: 0, chol: 0, calcium: 15, potassium: 56 } },
+    { fid: 'fav:seed-beefstick', kind: 'snack', source: 'custom', name: 'Costco beef stick', place: 'Costco', serving: '1 stick', qty: 1, n: {}, missing: true },
+    { fid: 'fav:seed-fairlife', kind: 'snack', source: 'off', name: 'fairlife Nutrition Plan shake (30 g protein)', place: 'fairlife', serving: '1 bottle (11.5 fl oz)', qty: 1,
+      n: { kcal: 150, protein: 30, carbs: 4, fat: 2.5, fiber: 1, sugar: 2, addedSugar: 0, sodium: 230, satFat: 1.5, chol: 25, calcium: 730, iron: 1.9, magnesium: 50, potassium: 460, vitA: 200, vitD: 5, b12: 1.4 } },
+  );
+  state.seeded.snacks1 = true;
+  localStorage.setItem(KEY, JSON.stringify(state));
+}

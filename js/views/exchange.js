@@ -1,8 +1,9 @@
 // Meal exchange spots: combo builder per exchange option.
 import { h, clear, put, openSheet, stepper, macroLine, nutritionTable, toast, emptyState, fmtQty } from '../ui.js';
-import { addEntry, todayISO, getState, update } from '../store.js';
+import { addEntry, todayISO, getState, update, findFavorite, addFavorite } from '../store.js';
 import { loadMenus } from './dining.js';
 import { add, scale, NUTRIENTS } from '../nutrients.js';
+import { favoritesSection } from './favorites.js';
 
 let exchangeData = null;
 async function loadExchanges() {
@@ -129,16 +130,32 @@ function builderSheet(loc, option, ex, liveItems) {
   };
   draw();
 
+  const comboFood = () => {
+    const { n, parts } = computeTotal();
+    const desc = parts.map(p => (p.qty !== 1 ? fmtQty(p.qty) + '× ' : '') + p.name).join(', ');
+    return { id: `${loc.id}:${option.name}`, name: option.name, place: `${loc.name} (exchange)`, source: 'exchange', serving: desc, n, parts };
+  };
+  const validate = () => {
+    const missing = slots.findIndex((s, i) => s.min >= 1 && picks[i].size === 0);
+    if (missing >= 0) { toast(`Pick a ${slots[missing].label.toLowerCase()}`); return false; }
+    const { n, parts, incomplete } = computeTotal();
+    if (incomplete) { toast('Add nutrition for the flagged item first'); return false; }
+    if (!parts.length && !n.kcal) { toast('Pick what you ate'); return false; }
+    return true;
+  };
+  const star = h('button', { class: 'btn icon star-btn', 'aria-label': 'Save this combo to favorites', title: 'Save to favorites', onclick: () => {
+    if (!validate()) return;
+    const f = findFavorite(comboFood());
+    if (f) { toast('Already in favorites'); return; }
+    addFavorite(comboFood()); star.textContent = '★'; star.classList.add('on');
+    toast('Saved to favorite meals');
+  } }, '☆');
   const sheet = openSheet(`${loc.name}: ${option.name}`, body, {
-    footer: h('div', { class: 'foot-row' }, totalBox,
+    footer: h('div', { class: 'foot-row' }, totalBox, star,
       h('button', { class: 'btn primary', onclick: () => {
-        const missing = slots.findIndex((s, i) => s.min >= 1 && picks[i].size === 0);
-        if (missing >= 0) { toast(`Pick a ${slots[missing].label.toLowerCase()}`); return; }
-        const { n, parts, incomplete } = computeTotal();
-        if (incomplete) { toast('Add nutrition for the flagged item first'); return; }
-        if (!parts.length && !n.kcal) { toast('Pick what you ate'); return; }
-        const desc = parts.map(p => (p.qty !== 1 ? fmtQty(p.qty) + '× ' : '') + p.name).join(', ');
-        addEntry(todayISO(), { id: `${loc.id}:${option.name}`, name: option.name, place: `${loc.name} (exchange)`, source: 'exchange', serving: desc, n, parts }, 1);
+        if (!validate()) return;
+        const food = comboFood();
+        addEntry(todayISO(), food, 1);
         toast(`Added ${option.name}`);
         sheet.close();
       } }, 'Add')),
@@ -168,7 +185,9 @@ export async function renderExchange(root) {
   const draw = () => {
     clear(root);
     if (!ui.loc) {
-      root.append(h('p', { class: 'muted small pad', text: `Meal exchanges · ${ex.updated}` }));
+      root.append(favoritesSection('exchange', { title: 'Favorite meals', emptyText: 'Build a combo and tap ☆ to save it here, e.g. your usual nugget meal.' }));
+      root.append(h('div', { class: 'section-head' }, h('h3', { text: 'All spots' })));
+      root.append(h('p', { class: 'muted small pad-x', text: `Meal exchanges · ${ex.updated}` }));
       const ul = h('ul', { class: 'cards' });
       for (const loc of ex.locations) {
         ul.append(h('li', {}, h('button', { class: 'card-btn', onclick: () => { ui.loc = loc.id; draw(); } },

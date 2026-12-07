@@ -2,6 +2,7 @@
 import { h, clear, put, openSheet, stepper, macroLine, nutritionTable, toast, emptyState, fmtQty } from '../ui.js';
 import { getState, entriesFor, todayISO, shiftISO, updateEntry, removeEntry, addEntry } from '../store.js';
 import { NUTRIENTS, BY_KEY, totals, effectiveTargets, fmt, unit } from '../nutrients.js';
+import { starButton } from './favorites.js';
 
 const ui = { date: null };
 
@@ -36,7 +37,8 @@ function entrySheet(date, e, rerender) {
   const body = h('div', {},
     h('p', { class: 'muted', text: [e.place, e.serving].filter(Boolean).join(' · ') }),
     h('div', { class: 'field row' }, h('span', { class: 'label', text: 'Amount' }), stepper(qty, v => { qty = v; render(); })),
-    live);
+    live,
+    h('div', { class: 'row gap', style: { marginTop: '10px' } }, starButton({ ...e, id: e.refId }, { qty: () => qty })));
   const sheet = openSheet(e.name, body, {
     footer: h('div', { class: 'foot-row' },
       h('button', { class: 'btn danger', onclick: () => { removeEntry(date, e.id); sheet.close(); toast('Removed'); rerender(); } }, 'Delete'),

@@ -4,6 +4,7 @@ import { h, clear, put, openSheet, stepper, macroLine, nutritionTable, toast, em
 import { addEntry, todayISO, getState, update } from '../store.js';
 import { NUTRIENTS, scale } from '../nutrients.js';
 import { scanBarcode } from '../scanner.js';
+import { favoritesSection, starButton } from './favorites.js';
 
 // ---------- USDA ----------
 const USDA_IDS = {
@@ -99,6 +100,9 @@ async function offBarcode(code) {
   if (data.status !== 1 || !data.product) return null;
   return offProduct(data.product);
 }
+export async function lookupBarcodeFood(code) {
+  return (await offBarcode(code).catch(() => null)) || (await usdaBarcode(code));
+}
 async function usdaBarcode(code) {
   try {
     const list = await usdaSearch(code.replace(/^0+/, ''));
@@ -141,13 +145,18 @@ async function foodSheet(food) {
     qtyWrap, live,
     h('p', { class: 'muted small', text: food.source === 'usda' ? `USDA FoodData Central · ${food.kind}` : 'Open Food Facts (crowd-sourced label data)' }));
   render();
+  const current = () => {
+    const custom = units[unitIdx].custom;
+    return { id: food.id, name: food.name, place: food.brand || '', source: food.source, serving: custom ? `${per()} g` : units[unitIdx].label, n: n() };
+  };
+  const star = starButton(current, { qty: () => (units[unitIdx].custom ? 1 : qty) });
+  select.addEventListener('change', () => star.refresh());
   const sheet = openSheet(food.name, body, {
-    footer: h('button', { class: 'btn primary block', onclick: () => {
-      const custom = units[unitIdx].custom;
-      const label = custom ? `${per()} g` : units[unitIdx].label;
-      addEntry(todayISO(), { id: food.id, name: food.name, place: food.brand || '', source: food.source, serving: label, n: n() }, custom ? 1 : qty);
-      toast(`Added ${food.name}`); sheet.close();
-    } }, 'Add to today'),
+    footer: h('div', { class: 'foot-row' }, star,
+      h('button', { class: 'btn primary grow', onclick: () => {
+        addEntry(todayISO(), current(), units[unitIdx].custom ? 1 : qty);
+        toast(`Added ${food.name}`); sheet.close();
+      } }, 'Add to today')),
   });
 }
 
@@ -159,7 +168,8 @@ function savedFoodSheet(food) {
   const sheet = openSheet(food.name, h('div', {},
     h('p', { class: 'muted', text: [food.place, food.serving].filter(Boolean).join(' · ') }),
     h('div', { class: 'field row' }, h('span', { class: 'label', text: 'How much' }), stepper(qty, v => { qty = v; render(); })), live), {
-    footer: h('button', { class: 'btn primary block', onclick: () => { addEntry(todayISO(), food, qty); toast(`Added ${food.name}`); sheet.close(); } }, 'Add to today'),
+    footer: h('div', { class: 'foot-row' }, starButton(food, { qty: () => qty }),
+      h('button', { class: 'btn primary grow', onclick: () => { addEntry(todayISO(), food, qty); toast(`Added ${food.name}`); sheet.close(); } }, 'Add to today')),
   });
 }
 
@@ -226,7 +236,7 @@ export function renderSearch(root) {
 
   async function lookupBarcode(code) {
     toast('Looking up ' + code + '…');
-    const food = (await offBarcode(code).catch(() => null)) || (await usdaBarcode(code));
+    const food = await lookupBarcodeFood(code);
     if (food) foodSheet(food);
     else openSheet('Not found', h('div', {}, h('p', { text: `No product found for barcode ${code}.` }),
       h('button', { class: 'btn primary', onclick: () => customFoodSheet() }, 'Create a custom food')));
@@ -250,6 +260,7 @@ export function renderSearch(root) {
     }
     // idle: custom foods + recents
     const st = getState();
+    resultsEl.append(favoritesSection('snack', { title: 'Favorite snacks', emptyText: 'Tap ☆ Favorite on any food to pin it here for one-tap logging.', onChange: draw }));
     resultsEl.append(h('div', { class: 'section-head' }, h('h3', { text: 'My foods' }), h('button', { class: 'btn small', onclick: () => customFoodSheet(), text: '+ New' })));
     if (st.customFoods.length) resultsEl.append(h('ul', { class: 'rows' }, st.customFoods.map(f => h('li', {},
       h('button', { class: 'row-btn', onclick: () => savedFoodSheet(f) },
