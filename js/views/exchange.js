@@ -133,7 +133,8 @@ function builderSheet(loc, option, ex, liveItems) {
   const comboFood = () => {
     const { n, parts } = computeTotal();
     const desc = parts.map(p => (p.qty !== 1 ? fmtQty(p.qty) + '× ' : '') + p.name).join(', ');
-    return { id: `${loc.id}:${option.name}`, name: option.name, place: `${loc.name} (exchange)`, source: 'exchange', serving: desc, n, parts };
+    // non-exchange menus (Bento): name the entry after what you picked, not the menu section
+    return { id: `${loc.id}:${option.name}`, name: loc.notExchange && desc ? desc.replace(/, /g, ' + ') : option.name, place: loc.notExchange ? loc.name : `${loc.name} (exchange)`, source: 'exchange', serving: loc.notExchange ? option.name : desc, n, parts };
   };
   const validate = () => {
     const missing = slots.findIndex((s, i) => s.min >= 1 && picks[i].size === 0);
@@ -192,7 +193,7 @@ export async function renderExchange(root) {
       for (const loc of ex.locations) {
         ul.append(h('li', {}, h('button', { class: 'card-btn', onclick: () => { ui.loc = loc.id; draw(); } },
           h('span', { class: 'card-title', text: loc.name }),
-          h('span', { class: 'muted small', text: `${loc.options.length} exchange options${loc.where ? ' · ' + loc.where : ''}` }))));
+          h('span', { class: 'muted small', text: `${loc.notExchange ? 'Full menu · not a meal exchange' : loc.options.length + ' exchange options'}${loc.where ? ' · ' + loc.where : ''}` }))));
       }
       root.append(ul);
       root.append(h('p', { class: 'muted small pad', text: ex.sourceNote }));
@@ -202,7 +203,7 @@ export async function renderExchange(root) {
     root.append(h('div', { class: 'toolbar' },
       h('button', { class: 'btn ghost', onclick: () => { ui.loc = null; draw(); } }, '‹ All spots'),
       h('h2', { class: 'toolbar-title', text: loc.name })));
-    if (loc.note) root.append(h('p', { class: 'muted small pad-x', text: loc.note }));
+    if (loc.note) root.append(h('p', { class: 'muted small pad-x' }, loc.note, loc.link ? [' ', h('a', { href: loc.link, target: '_blank', rel: 'noopener', text: 'Nutrition guide ↗' })] : null));
     const ul = h('ul', { class: 'rows' });
     for (const opt of loc.options) {
       ul.append(h('li', {}, h('button', { class: 'row-btn', onclick: async () => {
