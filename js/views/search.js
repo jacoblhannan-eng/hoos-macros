@@ -5,6 +5,7 @@ import { addEntry, todayISO, getState, update } from '../store.js';
 import { NUTRIENTS, scale } from '../nutrients.js';
 import { scanBarcode } from '../scanner.js';
 import { favoritesSection, starButton } from './favorites.js';
+import { searchCommon } from '../commonFoods.js';
 
 // ---------- USDA ----------
 const USDA_IDS = {
@@ -36,7 +37,7 @@ function usdaNutrients(list) {
 async function usdaSearch(q) {
   const url = `https://api.nal.usda.gov/fdc/v1/foods/search?api_key=${encodeURIComponent(usdaKey())}&query=${encodeURIComponent(q)}&pageSize=25&dataType=${encodeURIComponent('Foundation,SR Legacy,Survey (FNDDS),Branded')}`;
   const res = await fetch(url);
-  if (res.status === 429) throw new Error('USDA rate limit hit: add your free API key in Settings');
+  if (res.status === 429) throw new Error(usdaKey() === 'DEMO_KEY' ? 'USDA search is out of free searches for this hour (the shared demo key allows only a few). Add your own free key in Settings to fix this for good.' : 'USDA rate limit hit for your key; try again in a bit.');
   if (!res.ok) throw new Error('USDA search failed');
   const data = await res.json();
   return (data.foods || []).map(f => ({
@@ -44,7 +45,10 @@ async function usdaSearch(q) {
     name: titleCase(f.description), brand: f.brandOwner || f.brandName || '',
     kind: f.dataType, per100: usdaNutrients(f.foodNutrients),
     servingSize: f.servingSize, servingUnit: f.servingSizeUnit, householdServing: f.householdServingFullText,
-  })).filter(f => f.per100.kcal != null);
+  })).filter(f => f.per100.kcal != null)
+    // plain foods (USDA's generic entries) before brands; then names that start with the search
+    .map((f, i) => ({ f, i, g: f.kind === 'Branded' ? 1 : 0, st: f.name.toLowerCase().startsWith(q.toLowerCase().split(/\s+/)[0]) ? 0 : 1 }))
+    .sort((a, b) => a.g - b.g || a.st - b.st || a.i - b.i).map(x => x.f);
 }
 async function usdaPortions(food) {
   try {
@@ -116,7 +120,9 @@ const titleCase = s => (s || '').toLowerCase().replace(/(^|[\s,(/-])([a-z])/g, (
 async function foodSheet(food) {
   if (food.source === 'usda' && !food.portions) await usdaPortions(food);
   const units = [];
-  if (food.source === 'usda') {
+  if (food.source === 'common') {
+    for (const p of food.portions) units.push({ label: `${p.label} (${Math.round(p.grams)} g)`, grams: p.grams });
+  } else if (food.source === 'usda') {
     if (food.servingSize && /^(g|ml|grm|mlt)$/i.test(food.servingUnit || '')) units.push({ label: food.householdServing ? `1 serving (${food.householdServing}, ${food.servingSize} ${food.servingUnit.toLowerCase().replace('grm', 'g').replace('mlt', 'ml')})` : `1 serving (${food.servingSize} ${food.servingUnit.toLowerCase()})`, grams: food.servingSize });
     for (const p of food.portions || []) units.push({ label: `${p.label} (${Math.round(p.grams)} g)`, grams: p.grams });
   } else if (food.source === 'off' && food.servingGrams) {
@@ -143,7 +149,7 @@ async function foodSheet(food) {
     food.brand ? h('p', { class: 'muted', text: food.brand }) : null,
     h('label', { class: 'field' }, h('span', { class: 'label', text: 'Serving' }), select),
     qtyWrap, live,
-    h('p', { class: 'muted small', text: food.source === 'usda' ? `USDA FoodData Central · ${food.kind}` : 'Open Food Facts (crowd-sourced label data)' }));
+    h('p', { class: 'muted small', text: food.source === 'common' ? 'USDA FoodData Central (built into the app, works offline)' : food.source === 'usda' ? `USDA FoodData Central · ${food.kind}` : 'Open Food Facts (crowd-sourced label data)' }));
   render();
   const current = () => {
     const custom = units[unitIdx].custom;
@@ -202,7 +208,7 @@ export function customFoodSheet(existing) {
 }
 
 // ---------- view ----------
-const ui = { q: '', source: 'usda', results: null, error: '', loading: false, seq: 0 };
+const ui = { q: '', source: 'usda', results: null, common: [], error: '', loading: false, seq: 0 };
 
 export function renderSearch(root) {
   clear(root);
@@ -217,7 +223,8 @@ export function renderSearch(root) {
 
   async function run() {
     ui.q = input.value.trim();
-    if (!ui.q) { ui.results = null; draw(); return; }
+    if (!ui.q) { ui.results = null; ui.common = []; draw(); return; }
+    ui.common = searchCommon(ui.q);
     const my = ++ui.seq;
     ui.loading = true; ui.error = ''; draw();
     try {
@@ -251,11 +258,16 @@ export function renderSearch(root) {
 
   function draw() {
     clear(resultsEl);
-    if (ui.loading) { resultsEl.append(h('p', { class: 'muted pad', text: 'Searching…' })); return; }
-    if (ui.error) resultsEl.append(h('div', { class: 'banner warn' }, h('span', { 'aria-hidden': 'true', text: '⚠ ' }), ui.error));
+    if (ui.q && (ui.results || ui.loading) && ui.common.length) {
+      resultsEl.append(h('div', { class: 'section-head' }, h('h3', { text: 'Common foods' })));
+      resultsEl.append(h('ul', { class: 'rows' }, ui.common.map(resultRow)));
+    }
+    if (ui.loading) { resultsEl.append(h('p', { class: 'muted pad', text: ui.common.length ? `Searching ${ui.source === 'usda' ? 'USDA' : 'Open Food Facts'} for more…` : 'Searching…' })); return; }
     if (ui.results) {
-      if (!ui.results.length) resultsEl.append(emptyState('No results. Try fewer words, or the other database.'));
-      else resultsEl.append(h('ul', { class: 'rows' }, ui.results.map(resultRow)));
+      if (ui.common.length && (ui.results.length || ui.error)) resultsEl.append(h('div', { class: 'section-head' }, h('h3', { text: ui.source === 'usda' ? 'USDA database' : 'Packaged foods' })));
+      if (ui.error) resultsEl.append(h('div', { class: 'banner warn' }, h('span', { 'aria-hidden': 'true', text: '⚠ ' }), ui.error));
+      if (!ui.results.length && !ui.common.length) resultsEl.append(emptyState('No results. Try fewer words, or the other database.'));
+      else if (ui.results.length) resultsEl.append(h('ul', { class: 'rows' }, ui.results.map(resultRow)));
       return;
     }
     // idle: custom foods + recents
