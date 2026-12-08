@@ -115,3 +115,57 @@ export function segmented(options, value, onChange, label) {
   }
   return wrap;
 }
+
+// ---- drag to reorder (touch + mouse + keyboard) ----
+// Each <li> holds a `.drag-handle` button. Drag it, or focus it and press ↑/↓.
+export function dragHandle(label) {
+  return h('button', { class: 'drag-handle', type: 'button', 'aria-label': `Reorder ${label}: drag, or use arrow keys`, title: 'Drag to reorder' },
+    h('span', { 'aria-hidden': 'true', text: '≡' }));
+}
+export function makeSortable(list, onMove) {
+  list.addEventListener('keydown', e => {
+    const hd = e.target.closest('.drag-handle'); if (!hd) return;
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    const items = [...list.children], from = items.indexOf(hd.closest('li'));
+    const to = from + (e.key === 'ArrowUp' ? -1 : 1);
+    if (to < 0 || to >= items.length) return;
+    onMove(from, to, { focus: to });
+  });
+  list.addEventListener('pointerdown', e => {
+    const hd = e.target.closest('.drag-handle');
+    if (!hd || !list.contains(hd) || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    e.preventDefault();
+    const li = hd.closest('li');
+    const from = [...list.children].indexOf(li);
+    const startY = e.pageY, startTop = li.offsetTop;
+    hd.setPointerCapture(e.pointerId);
+    li.classList.add('dragging');
+    list.classList.add('sorting');
+    const move = ev => {
+      const y = ev.pageY;
+      const mid = el => el.offsetTop + el.offsetHeight / 2;
+      const myCenter = startTop + (y - startY) + li.offsetHeight / 2;
+      while (li.nextElementSibling && myCenter > mid(li.nextElementSibling)) list.insertBefore(li.nextElementSibling, li);
+      // move the neighbours, never the dragged <li>: re-inserting it would drop the pointer capture
+      while (li.previousElementSibling && myCenter < mid(li.previousElementSibling)) list.insertBefore(li.previousElementSibling, li.nextElementSibling);
+      li.style.transform = `translateY(${y - startY - (li.offsetTop - startTop)}px)`;
+      // keep the page scrolling when dragging near the top/bottom edge
+      if (ev.clientY < 90 && y < startY) window.scrollBy(0, -10);
+      else if (ev.clientY > window.innerHeight - 110 && y > startY) window.scrollBy(0, 10);
+    };
+    const end = () => {
+      hd.removeEventListener('pointermove', move);
+      hd.removeEventListener('pointerup', end);
+      hd.removeEventListener('pointercancel', end);
+      li.classList.remove('dragging'); list.classList.remove('sorting');
+      li.style.transform = '';
+      const to = [...list.children].indexOf(li);
+      if (to !== from) onMove(from, to, {});
+    };
+    hd.addEventListener('pointermove', move);
+    hd.addEventListener('pointerup', end);
+    hd.addEventListener('pointercancel', end);
+  });
+  return list;
+}

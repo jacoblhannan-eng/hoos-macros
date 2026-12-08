@@ -1,5 +1,5 @@
 // Workouts: push / pull / legs splits, set-by-set logging (lb × reps), history, PRs, progress charts.
-import { h, clear, put, openSheet, toast, segmented, emptyState } from '../ui.js';
+import { h, clear, put, openSheet, toast, segmented, emptyState, dragHandle, makeSortable } from '../ui.js';
 import { getState, update, todayISO, newWorkout, getWorkout, saveWorkout, removeWorkout, setsDone } from '../store.js';
 import { progressChart } from '../charts.js';
 
@@ -11,6 +11,12 @@ export const SPLITS = [
 const SPLIT_NAME = Object.fromEntries(SPLITS.map(s => [s.value, s.label]));
 export const splitName = v => SPLIT_NAME[v] || v;
 const ORDER = ['push', 'pull', 'legs'];
+
+// Move an exercise within a split's list (also used by drag-to-reorder).
+function moveExercise(split, from, to) {
+  update(s => { const l = s.splits[split]; const [x] = l.splice(from, 1); l.splice(to, 0, x); });
+}
+const refocus = (list, i) => requestAnimationFrame(() => list.isConnected && list.children[i]?.querySelector('.drag-handle')?.focus());
 
 const ui = { split: null, editing: null };
 /** Open a workout in the editor (used from the Today tab). */
@@ -223,15 +229,15 @@ function editSplitSheet(split, onDone) {
     input.addEventListener('keydown', e => { if (e.key === 'Enter') addIt(); });
     put(body,
       h('p', { class: 'muted small', text: 'Changes apply to new workouts. Past workouts keep what you logged.' }),
-      h('ul', { class: 'rows edit-list' }, list.map((name, i) => h('li', {},
+      makeSortable(h('ul', { class: 'rows edit-list' }, list.map((name, i) => h('li', {},
         h('div', { class: 'row-btn static' },
+          dragHandle(name),
           h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: name }),
             h('label', { class: 'row-sub bw-toggle' }, h('input', { type: 'checkbox', checked: isBW(name), onchange: e => {
               update(s => { s.bodyweightLifts = e.target.checked ? [...new Set([...s.bodyweightLifts, name])] : s.bodyweightLifts.filter(x => x !== name); }); onDone();
             } }), ' Bodyweight lift')),
-          h('button', { class: 'btn small icon', 'aria-label': `Move ${name} up`, disabled: i === 0, onclick: () => { update(s => { const l = s.splits[split]; [l[i - 1], l[i]] = [l[i], l[i - 1]]; }); draw(); } }, '↑'),
-          h('button', { class: 'btn small icon', 'aria-label': `Move ${name} down`, disabled: i === list.length - 1, onclick: () => { update(s => { const l = s.splits[split]; [l[i + 1], l[i]] = [l[i], l[i + 1]]; }); draw(); } }, '↓'),
           h('button', { class: 'btn small icon danger', 'aria-label': `Remove ${name}`, onclick: () => { update(s => { s.splits[split].splice(i, 1); }); draw(); } }, '✕'))))),
+        (from, to, { focus }) => { moveExercise(split, from, to); draw(); if (focus != null) refocus(body.querySelector('.edit-list'), focus); }),
       h('div', { class: 'row gap add-row' }, input, h('button', { class: 'btn primary', onclick: addIt }, 'Add')));
   };
   draw();
@@ -369,15 +375,22 @@ export function renderWorkouts(root) {
 
   root.append(h('div', { class: 'section-head' }, h('h3', { text: `${splitName(split)} exercises` }),
     h('button', { class: 'btn small', onclick: () => editSplitSheet(split, () => renderWorkouts(root)) }, 'Edit')));
-  root.append(h('ul', { class: 'rows' }, st.splits[split].map(name => {
+  root.append(h('p', { class: 'muted small pad-x', text: 'Drag ≡ to change the order. New workouts follow it.' }));
+  const exList = makeSortable(h('ul', { class: 'rows sortable' }, st.splits[split].map(name => {
     const ss = sessionsOf(name);
     const last = ss[ss.length - 1];
     const best = ss.length ? bestOf(name, ss.flatMap(s => s.sets)) : null;
-    return h('li', {}, h('button', { class: 'row-btn', onclick: () => exerciseSheet(name) },
+    return h('li', { class: 'drag-li' }, h('button', { class: 'row-btn', onclick: () => exerciseSheet(name) },
       h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: name }),
         h('span', { class: 'row-sub', text: last ? `Last ${fmtDate(last.w.date, { month: 'short', day: 'numeric' })}: ${last.sets.map(s => fmtSet(name, s)).join(' · ')}` : 'Not logged yet' })),
-      best?.e1 != null ? h('span', { class: 'row-kcal' }, h('b', { text: `${r0(best.e1)}` }), h('span', { class: 'muted small', text: 'est. 1RM' })) : null));
-  })));
+      best?.e1 != null ? h('span', { class: 'row-kcal' }, h('b', { text: `${r0(best.e1)}` }), h('span', { class: 'muted small', text: 'est. 1RM' })) : null),
+      dragHandle(name));
+  })), (from, to, { focus }) => {
+    moveExercise(split, from, to);
+    const y = window.scrollY; renderWorkouts(root); window.scrollTo(0, y);
+    if (focus != null) refocus(root.querySelector('.rows.sortable'), focus);
+  });
+  root.append(exList);
 
   const past = st.workouts.filter(w => w.split === split && workoutSummary(w).sets).sort(sortW).reverse();
   root.append(h('div', { class: 'section-head' }, h('h3', { text: `${splitName(split)} history${past.length ? ` · ${past.length}` : ''}` })));

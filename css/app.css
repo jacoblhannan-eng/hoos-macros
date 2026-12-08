@@ -366,3 +366,13 @@ li.on .radio { border: 6px solid var(--orange); }
 .part-row .seg button { padding: 6px 4px; }
 .explain-steps { padding-left: 20px; margin: 8px 0; }
 .explain-steps li { margin: 4px 0; }
+
+/* Drag to reorder */
+.drag-li { display: flex; align-items: stretch; background: var(--card); position: relative; }
+.drag-li > .row-btn { flex: 1; min-width: 0; }
+.drag-handle { flex: none; width: 44px; display: grid; place-items: center; background: none; border: 0; color: var(--ink-2); font-size: 1.35rem; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+.drag-handle:active { cursor: grabbing; }
+.edit-list .drag-handle { width: 34px; margin-left: -8px; }
+.sorting { -webkit-user-select: none; user-select: none; }
+li.dragging { z-index: 5; box-shadow: 0 6px 20px rgba(0,0,0,.2); border-radius: 10px; background: var(--card); }
+li.dragging .row-btn { background: var(--card); }
