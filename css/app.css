@@ -356,3 +356,13 @@ li.on .radio { border: 6px solid var(--orange); }
 .ex-kcal { margin-left: auto; white-space: nowrap; }
 .explain-list { padding-left: 18px; margin: 12px 0 0; }
 .explain-list li { margin: 4px 0; }
+
+/* Part of a dish */
+.part-btn { margin: 12px 0 4px; }
+.part-list { margin: 8px -16px 0; }
+.part-row { padding: 10px 16px; border-top: 1px solid var(--line); }
+.part-name { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.part-row .seg { margin: 8px 0 0; }
+.part-row .seg button { padding: 6px 4px; }
+.explain-steps { padding-left: 20px; margin: 8px 0; }
+.explain-steps li { margin: 4px 0; }

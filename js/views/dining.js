@@ -1,6 +1,8 @@
 // Dining hall menus: Fresh Food Co + O-Hill, auto-switching to the current meal.
 import { h, clear, put, openSheet, stepper, macroLine, nutritionTable, toast, segmented, emptyState } from '../ui.js';
 import { addEntry, todayISO } from '../store.js';
+import { add, scale, fmt } from '../nutrients.js';
+import { splitDish } from '../split.js';
 
 const HALLS = [
   { key: 'fresh-food-company', label: 'Fresh Food Co' },
@@ -54,6 +56,60 @@ function periodHours(loc, name) {
 
 const ui = { hall: HALLS[0].key, period: null, auto: true, q: '', openStations: new Set() };
 
+const FRACS = [{ value: 0, label: 'None' }, { value: 0.25, label: '¼' }, { value: 0.5, label: '½' }, { value: 0.75, label: '¾' }, { value: 1, label: 'All' }];
+const fracText = f => ({ 0.25: '¼ ', 0.5: '½ ', 0.75: '¾ ', 1: '' })[f] ?? '';
+
+// Log only some parts of a dish, using estimated per-part nutrition (see js/split.js).
+function partSheet(item, place, dishN, servingLabel, startQty, onAdd) {
+  const parts = splitDish(item.name, item.desc, dishN);
+  const pick = parts.map(() => 1);
+  let qty = startQty || 1;
+  const total = () => parts.reduce((acc, p, i) => add(acc, scale(p.n, pick[i])), {});
+  const totalEl = h('div', { class: 'build-total' });
+  const list = h('ul', { class: 'rows part-list' });
+  const renderTotal = () => put(totalEl, h('div', {}, macroLine(total(), qty)));
+  const draw = () => {
+    put(list, parts.map((p, i) => h('li', {},
+      h('div', { class: 'part-row' },
+        h('button', { class: 'plain part-name', title: 'Keep only this part', onclick: () => { pick.fill(0); pick[i] = 1; draw(); } },
+          h('span', { class: 'row-title', text: p.label }),
+          h('span', { class: 'row-sub' }, p.grams != null ? `≈ ${Math.round(p.grams)} g · ` : '', macroLine(p.n))),
+        segmented(FRACS, pick[i], v => { pick[i] = v; draw(); }, `How much ${p.label}`)))));
+    renderTotal();
+  };
+  draw();
+  const sum = k => parts.reduce((a, p) => a + (p.n[k] || 0), 0);
+  const body = h('div', {},
+    h('p', { class: 'muted small', text: `Estimated parts of ${/^\d/.test(servingLabel || '') ? servingLabel : '1 ' + (servingLabel || 'serving')}. Set how much of each you ate; tap a part's name to keep only that part.` }),
+    h('div', { class: 'field row' }, h('span', { class: 'label', text: 'Servings of the dish' }), stepper(qty, v => { qty = v; renderTotal(); })),
+    list,
+    h('details', { class: 'explain card-flat' },
+      h('summary', { text: 'How are the parts estimated?' }),
+      h('ol', { class: 'small explain-steps' },
+        h('li', { text: 'The parts are read from the menu’s description of the dish.' }),
+        h('li', { text: 'Each part starts at a typical portion (e.g. chicken 3 oz = 24 g protein, rice 1 cup = 45 g carbs).' }),
+        h('li', { text: 'Portions are scaled until the parts add up to the dish’s published protein, carbs and fat. Protein mostly pins the meat, carbs the rice/bread, fat the sauce.' }),
+        h('li', { text: 'Carbs or fat left unexplained (oil, sugary sauce) become “Other”. Every nutrient is then shared out so the parts add up exactly to the dish.' })),
+      h('table', { class: 'dtable' },
+        h('thead', {}, h('tr', {}, h('th', { text: '' }), h('th', { text: 'kcal' }), h('th', { text: 'P' }), h('th', { text: 'C' }), h('th', { text: 'F' }))),
+        h('tbody', {},
+          h('tr', {}, h('td', { text: 'Published dish' }), ...['kcal', 'protein', 'carbs', 'fat'].map(k => h('td', { text: fmt(dishN[k] || 0, k) }))),
+          h('tr', {}, h('td', { text: 'Sum of parts' }), ...['kcal', 'protein', 'carbs', 'fat'].map(k => h('td', { text: fmt(sum(k), k) }))))),
+      h('p', { class: 'muted small', text: 'Treat each part as an educated guess (roughly ±25%); the whole dish is always exact.' })));
+  const sheet = openSheet(`${item.name}: part`, body, {
+    footer: h('div', { class: 'foot-row' }, totalEl, h('button', { class: 'btn primary', onclick: () => {
+      const n = total();
+      if (!(n.kcal > 0)) { toast('Pick at least one part'); return; }
+      const all = pick.every(f => f === 1);
+      const chosen = parts.map((p, i) => ({ name: p.label, qty: pick[i], n: p.n })).filter(p => p.qty > 0);
+      const desc = chosen.map(p => fracText(p.qty) + p.name.toLowerCase()).join(', ');
+      const food = { id: item.id, name: all ? item.name : `${item.name} (part)`, place, source: 'dining', serving: all ? servingLabel : `${desc} · from ${servingLabel || '1 serving'}`, n, parts: chosen };
+      if (onAdd) onAdd(food, qty); else { addEntry(todayISO(), food, qty); toast(`Added part of ${item.name}`); }
+      sheet.close();
+    } }, 'Add')),
+  });
+}
+
 export function itemSheet(item, place, { onAdd } = {}) {
   let variant = item.variants?.length ? item.variants[0] : null;
   let qty = 1;
@@ -76,6 +132,7 @@ export function itemSheet(item, place, { onAdd } = {}) {
       }, 'Portion')) : null,
     h('div', { class: 'field row' }, h('span', { class: 'label', text: 'How much' }), stepper(qty, v => { qty = v; render(); })),
     live,
+    splitDish(item.name, item.desc, n()) ? h('button', { class: 'btn block part-btn', onclick: () => { sheet.close(); partSheet(item, place, n(), serving(), qty, onAdd); } }, '✂︎ Only ate part of it?') : null,
     item.allergens ? h('p', { class: 'muted small', text: item.allergens }) : null,
     item.source ? h('p', { class: 'muted small', text: 'Nutrition: ' + item.source }) : null);
   render();
