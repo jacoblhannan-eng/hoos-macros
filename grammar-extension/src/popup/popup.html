@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Proofmark</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="../../icons/icon48.png" alt="" width="28" height="28">
+    <div>
+      <h1>Proofmark</h1>
+      <p>Grammar &amp; style assistant</p>
+    </div>
+    <label class="switch" title="Turn Proofmark on or off everywhere">
+      <input type="checkbox" id="enabled"><span></span>
+    </label>
+  </header>
+
+  <section>
+    <label class="row site">
+      <span>Check writing on <b id="host">this site</b></span>
+      <span class="switch small"><input type="checkbox" id="site"><span></span></span>
+    </label>
+  </section>
+
+  <section>
+    <h2>Writing goal</h2>
+    <div class="tones" id="tones">
+      <button data-tone="neutral"><b>Neutral</b><small>General writing</small></button>
+      <button data-tone="formal"><b>Formal</b><small>Reports, essays</small></button>
+      <button data-tone="friendly"><b>Friendly</b><small>Chats, notes</small></button>
+      <button data-tone="persuasive"><b>Persuasive</b><small>Pitches, emails</small></button>
+    </div>
+  </section>
+
+  <section>
+    <h2>What to check</h2>
+    <div id="cats"></div>
+  </section>
+
+  <section>
+    <h2>Options</h2>
+    <label class="row"><span>Color underlines by category</span><span class="switch small"><input type="checkbox" id="colorByCategory"><span></span></span></label>
+    <label class="row"><span>Advanced checks via LanguageTool<small>Sends the text you're editing to api.languagetool.org</small></span><span class="switch small"><input type="checkbox" id="useLanguageTool"><span></span></span></label>
+    <div class="row"><span>Personal dictionary <small id="dictCount">0 words</small></span><button id="clearDict" class="link">Clear</button></div>
+  </section>
+
+  <footer>Hover a red underline to preview a fix, click it to apply.</footer>
+  <script src="../engine/data.js"></script>
+  <script src="../engine/engine.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "name": "clarity-grammar-extension",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "test": "node test/engine.test.js"
+  }
+}
