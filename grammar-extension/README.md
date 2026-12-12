@@ -19,66 +19,69 @@ python3 -m http.server 8765 --directory grammar-extension/demo
 
 | What you do | What happens |
 |---|---|
-| Type in a textarea, text input, or rich-text editor | Problems get a red underline about 350 ms after you stop typing. A dashed underline means advice with no automatic fix. |
-| Hover over an underline | A card shows the category, a preview of the change (old text struck through, new text in green), other options, and why it's a problem. |
+| Open any page | **Every** textarea, text input and rich-text editor on the page is checked as soon as it loads, with no click needed. Fields added later (comment boxes, single-page apps) are picked up automatically. A dashed underline means advice with no automatic fix. |
+| Type | Underlines move with your text and are refreshed about 350 ms after you stop typing. |
+| Hover over an underline | A card shows the category, a preview of the change, other options, and why it's a problem. Sentence rewrites (passive → active, sentence splits) show the full new sentence with the original struck through below it. |
 | Click the preview or another option | The fix is applied using the browser's own editing commands, so **Ctrl/Cmd+Z undoes it**. |
-| Click the badge in the corner of the field | A panel lists every suggestion. It also shows a readability score, grade level, word count and detected tone, lets you change your writing goal, and has **Fix all**. |
+| Click the badge in the corner of the field | A panel lists every suggestion. It also shows a readability score, grade level, word count and detected tone, lets you set audience, tone and spelling variant, and has **Fix all**. |
+| Open the **Proofmark editor** (from the popup) | A Word-style page for whole documents: open `.docx`, `.txt` or `.md`, paste from Google Docs, then download `.docx` or `.txt`. |
 | Click **Ignore** / **Add to dictionary** | Hides that suggestion for the session, or permanently for a spelling. |
 
 ## What it checks
 
-**Grammar and parts of speech**
-- Verb tenses: *have went → have gone*, *didn't went → didn't go*, *should of → should have*, *I have gone yesterday → I went yesterday*, *I been → I have been*
-- Subject–verb agreement: *he don't*, *she go*, *they was*, *people talks*, *everyone are*, *there is many*, *John and I was*
-- Pronouns: *between you and I*, *Me and him went*, *John or myself*, *to who*, *them ones*
-- Determiners: *a/an* by sound (*an hour*, *a university*), *less/fewer*, *amount/number*, *much/many*, *this books*, *these kind of*
-- Adjectives and adverbs: *real good*, *did good*, *drive careful*, *more better*, *most best*, *badder*
-- Nouns: *informations*, *advices*, *childs*, *every days*
-- Double negatives: *don't have no*
+**Grammar** (incl. complex agreement and consistency)
+- Verb tenses: *have went → have gone*, *didn't finished → didn't finish*, *should of → should have*, *I have gone yesterday → I went yesterday*
+- Subject–verb agreement, including tricky cases: *one of the students are*, *the quality of the products are*, *the number of applicants are*, *the results was*, *each student have*, *here's the results*, *people is*, *John and I was*
+- Pronouns: *between you and I*, *Me and him went*, *Us students*, *for John and he*, *the people that helped → who helped*
+- **Tense consistency**: within a sentence (*I went to the store and buy milk*) and across a paragraph of past-tense narration
+- Determiners, adjectives/adverbs, plural nouns, double negatives
 
-**Syntax and sentence structure**
-- Sentence fragments (*Because I was tired.*, *Such as apples.*), which it offers to join to the sentence before
-- Comma splices (*…, however, it rained*, *…long, it was boring*)
-- Dangling modifiers (*Walking home, the trees…*) and misplaced *almost*
-- Sentence flow: several sentences in a row that start with the same word
+**Sentence structure**
+- Fragments, comma splices
+- **Dangling modifiers with a rewrite**: *Walking down the street, the trees looked… → While I was walking down the street, …*
+- Misplaced modifiers: *I only have two dollars → I have only two dollars*, misplaced *almost*
 
-**Punctuation and mechanics**
-- Commas after introductory words, and before *but/so* when they join two clauses
-- Apostrophes: *dont*, *its'*, *your's*, *1990's*
-- Direct speech: `"Hello" she said` → `"Hello," she said`, `said "hi"` → `said, "Hi"`, punctuation inside quotes
-- Indirect speech: *asked where I was going?*, *asked where was I*, *said me*, mixing a quote into reported speech, shifting the tense back
-- Capitalization: sentence starts, *i*, days, months, languages, nationalities
-- Spacing and repeated punctuation
+**Punctuation and mechanics**: commas, apostrophes, direct and indirect speech, capitalization, spacing
 
 **Spelling and word choice**
-- About 300 common typos, plus contractions missing their apostrophe
-- Commonly confused words: your/you're, its/it's, their/there/they're, then/than, affect/effect, lose/loose, accept/except, whose/who's, breath/breathe, advice/advise…
-- Misused idioms (*could care less*, *for all intensive purposes*)
-- **Synonyms**: *very good → excellent*, plus alternatives for a word you've just repeated
-- **Antonyms**: *not possible → impossible*, *not many → few*
-- Redundancy (*free gift*, *past history*) and repeated words (*the the*)
+- Typos, confused words, misused idioms, redundancy, repeated words
+- **Consistency across the draft**: US vs UK spelling (*color* and *colour* in one document), and term variants (*email/e-mail*, *online/on-line*)
 
-**Style, clarity and tone**
-- Readability: flags sentences over 32 words and offers a split point. The panel shows a Flesch score and grade level.
-- Conciseness: wordy phrases (*in order to*, *due to the fact that*), filler words, clichés
-- Passive voice, with an automatic rewrite for simple sentences (*The cake was eaten by the kids → The kids ate the cake*)
-- **Writing goal** (set in the popup or the panel):
-  - *Formal*: expands contractions, replaces casual words (*gonna*, *stuff*, *a lot of*), changes sentences that start with *And/But/So*, removes exclamation marks
-  - *Friendly*: replaces stiff words (*purchase → buy*, *commence → start*)
-  - *Persuasive*: removes hedges (*I think*, *maybe*, *sort of*) and weak phrasing
+**Clarity and conciseness** (full-sentence rewrites)
+- **Passive voice → active rewrite** for every tense (*is reviewed*, *has been approved*, *will be painted*, *was not signed*, relative clauses like *the essay that was written by Maya → that Maya wrote*). Without a named doer it offers *We… / Someone…* versions. It isn't flagged where passive is normal (academic methods, creative writing) or adjectival (*was really disappointed*).
+- **Long sentences are flagged only when they're long for the audience AND have a clean split point**, and the fix splits at that point (*…, and → . …*). Limits: 35 words general, 30 business, 45 academic, 55 creative. Long sentences with no good split are left alone.
+- Tangled phrasing: *There are many people who believe → Many people believe*, *It is clear that → Clearly,*, *It was John who called → John called*, nominalizations (*conduct an analysis of → analyze*, *not uncommon → common*)
+- Wordy phrases and filler words
+
+**Fluency and engagement**
+- Natural phrasing for non-native speakers: collocations (*make homework → do homework*, *do a mistake → make a mistake*), *discuss about*, *I am boring → I am bored*, *would like go*, *look forward to hear*, *must to*, *let me to*, *since three years*, *I have 25 years*, *like very much pizza*, *where is the station* in embedded questions, *an advice*, *in Monday*
+- Better word choice: *ran quickly → sprinted*, *very good → excellent*, clichés
+- Variety: overused words across the document, runs of short choppy sentences (offers to combine), several sentences in a row starting the same way
+
+**Tone, audience and formatting** (adapts to the Audience and Tone settings)
+- *Academic*: informal words (*kind of → somewhat*), absolute claims (*proves → suggests*), first person, contractions, emoji
+- *Business*: jargon (*leverage → use*), emoji, greetings
+- *Casual*: stiff words (*assistance → help*); fewer formality nags
+- *Creative*: no passive, fragment or choppy-sentence warnings
+- **Inclusive language**: *chairman → chair*, *his or her → their*, and more
+- Formatting: very long paragraphs, list items with inconsistent capitalization or punctuation, sentences starting with a numeral, ALL-CAPS words
+- Tone: *Formal* expands contractions and replaces casual words; *Friendly* swaps stiff words; *Persuasive* removes hedges
 
 ## Settings (toolbar popup)
 
 - Turn the extension on or off globally, or for the current site only
-- Writing goal: Neutral / Formal / Friendly / Persuasive
-- Turn each of the five categories on or off
+- Open the Proofmark editor
+- Audience: General / Academic / Business / Casual / Creative
+- Tone: Neutral / Formal / Friendly / Persuasive
+- Spelling variant: Match document / American / British
+- Turn each of the seven categories on or off
 - Color underlines by category (red only by default)
 - **Advanced checks via LanguageTool** (off by default). This sends the text you're editing to `api.languagetool.org` for thousands of extra grammar rules. Its results are merged with the local ones.
 - Clear your personal dictionary
 
 ## Limits
 
-- Google Docs, Sheets and Slides draw text on a canvas, so no extension can underline it there. Proofmark skips those sites.
+- Google Docs, Sheets and Slides draw text on a canvas, so no extension can underline it there. Proofmark skips those sites. To check a Google Doc, select all, copy, and paste it into the Proofmark editor.
 - Code editors (CodeMirror, Monaco, Ace), password fields, and fields marked `data-gramm="false"` or `data-proofmark="off"` are skipped.
 - The local engine is rule-based. It catches common, well-defined errors with few false alarms, but it doesn't fully parse sentences. Turn on LanguageTool for broader coverage.
 
@@ -87,8 +90,12 @@ python3 -m http.server 8765 --directory grammar-extension/demo
 ```
 manifest.json            Manifest V3
 src/engine/data.js       word lists (typos, confused words, synonyms, antonyms, tone vocab…)
+src/engine/data-extra.js collocations, fluency phrases, inclusive/jargon/academic lists, US↔UK spellings
+src/engine/morph.js      verb forms (base, past, participle, -ing, 3rd person)
 src/engine/engine.js     the checker: check(text, options) → { issues, stats }
-src/content/content.js   finds the field, draws underlines, hover card, panel, applies fixes
+src/engine/advanced.js   rewrites (passive, splits, dangling modifiers), agreement, consistency, fluency, audience
+src/content/content.js   finds every field on the page, draws underlines, hover card, panel, applies fixes
+src/editor/              Word-style document editor (.docx/.txt in and out)
 src/background.js        optional LanguageTool requests
 src/popup/               settings popup
 test/engine.test.js      unit tests (run: node test/engine.test.js)

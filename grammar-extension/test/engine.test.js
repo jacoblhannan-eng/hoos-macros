@@ -1,6 +1,9 @@
 // Run: node grammar-extension/test/engine.test.js
 require('../src/engine/data.js');
+require('../src/engine/data-extra.js');
+require('../src/engine/morph.js');
 require('../src/engine/engine.js');
+require('../src/engine/advanced.js');
 const { check } = globalThis.GrammarEngine;
 
 function apply(text, issue, k = 0) {
@@ -81,6 +84,74 @@ const fixes = [
   ['Due to the fact that it rained, we left.', 'Because it rained, we left.', 'wordy'],
   ['We utilize many tools.', 'We use many tools.', 'plain-language'],
   ['The cake was eaten by the kids.', 'The kids ate the cake.', 'passive-voice'],
+  // passive voice -> full active rewrites
+  ['The report is reviewed by the manager every week.', 'The manager reviews the report every week.', 'passive-voice'],
+  ['The reports are reviewed by managers.', 'Managers review the reports.', 'passive-voice'],
+  ['The proposal has been approved by the board.', 'The board has approved the proposal.', 'passive-voice'],
+  ['The house will be painted by a local company next month.', 'A local company will paint the house next month.', 'passive-voice'],
+  ['The window was cleaned.', 'We cleaned the window.', 'passive-voice'],
+  ['The letter was not signed by the director.', 'The director did not sign the letter.', 'passive-voice'],
+  ['I loved the essay that was written by Maya.', 'I loved the essay that Maya wrote.', 'passive-voice'],
+  ['The book was given to me by my aunt.', 'My aunt gave the book to me.', 'passive-voice'],
+  ['He was hired by the company in 2020.', 'The company hired him in 2020.', 'passive-voice'],
+  ['The cake was quickly eaten by the kids.', 'The kids quickly ate the cake.', 'passive-voice'],
+  // clarity rewrites
+  ['There are many people who believe in ghosts.', 'Many people believe in ghosts.', 'there-is-rewrite'],
+  ['It is clear that the plan worked.', 'Clearly, the plan worked.', 'it-is-adj-that'],
+  ['It was John who called.', 'John called.', 'cleft-rewrite'],
+  ['We need to conduct an analysis of the data.', 'We need to analyze the data.', 'nominalization'],
+  ['This result is not uncommon.', 'This result is common.', 'nominalization'],
+  // modifiers
+  ['Walking down the street, the trees looked beautiful.', 'While I was walking down the street, the trees looked beautiful.', 'dangling-modifier'],
+  ['After finishing the report, the coffee was cold.', 'After I finished the report, the coffee was cold.', 'dangling-modifier'],
+  ['Having eaten dinner, the dishes were washed.', 'After I had eaten dinner, the dishes were washed.', 'dangling-modifier'],
+  ['I only have two dollars.', 'I have only two dollars.', 'misplaced-only'],
+  // tricky agreement & pronouns
+  ['One of the students are absent.', 'One of the students is absent.', 'sva-tricky'],
+  ['The quality of the products are excellent.', 'The quality of the products is excellent.', 'sva-tricky'],
+  ['The number of applicants are growing.', 'The number of applicants is growing.', 'sva-tricky'],
+  ["Here's the results.", 'Here are the results.', 'sva-tricky'],
+  ['Each student have a locker.', 'Each student has a locker.', 'sva-tricky'],
+  ['The results was very clear.', 'The results were very clear.', 'sva-tricky'],
+  ['My parents has a car.', 'My parents have a car.', 'sva-tricky'],
+  ['Me and him was really dissapointed.', 'Me and him was really disappointed.', 'misspelling'],
+  ['The people is friendly.', 'The people are friendly.', 'sva-tricky'],
+  ['Us students are tired.', 'We students are tired.', 'pronoun-case'],
+  ['This is for John and he.', 'This is for John and him.', 'pronoun-case'],
+  ['I thanked the people that helped us.', 'I thanked the people who helped us.', 'who-that'],
+  // tense consistency
+  ['Yesterday I went to the store and buy milk.', 'Yesterday I went to the store and bought milk.', 'tense-shift'],
+  ['She opens the door and walked inside.', 'She opens the door and walks inside.', 'tense-shift'],
+  ['I didn\'t finished my homework.', 'I didn\'t finish my homework.', 'base-form'],
+  // consistency across the draft
+  ['My favorite color is blue. I also like the colour green and the color red.', 'My favorite color is blue. I also like the color green and the color red.', 'dialect-consistency'],
+  ['Send an email today. I will check my e-mail later. Email me back.', 'Send an email today. I will check my email later. Email me back.', 'term-consistency'],
+  // fluency
+  ['I need to make my homework.', 'I need to do my homework.', 'collocation'],
+  ['She did a mistake.', 'She made a mistake.', 'collocation'],
+  ['We discussed about the budget.', 'We discussed the budget.', 'fluency'],
+  ['I am boring in this class.', 'I am bored in this class.', 'ed-ing-adjective'],
+  ['I would like go home.', 'I would like to go home.', 'would-like-to'],
+  ['I look forward to hear from you.', 'I look forward to hearing from you.', 'look-forward-ing'],
+  ['You must to finish this.', 'You must finish this.', 'modal-to'],
+  ['Let me to explain.', 'Let me explain.', 'let-make-to'],
+  ['I have lived here since three years.', 'I have lived here for three years.', 'since-for'],
+  ['I have 25 years.', 'I am 25 years old.', 'age-have'],
+  ['I like very much pizza.', 'I like pizza very much.', 'very-much-order'],
+  ['Do you know where is the station?', 'Do you know where the station is?', 'embedded-question'],
+  ['Can you give me an advice?', 'Can you give me advice?', 'article-uncountable'],
+  ['See you in Monday.', 'See you on Monday.', 'prep-time'],
+  // engagement
+  ['She ran quickly to the car.', 'She sprinted to the car.', 'strong-verb'],
+  ['I went home. I ate dinner. I slept early.', 'I went home and ate dinner. I slept early.', 'choppy'],
+  // delivery
+  ['Our chairman will speak.', 'Our chair will speak.', 'inclusive'],
+  ['Each employee should bring his or her badge.', 'Each employee should bring their badge.', 'inclusive'],
+  ['We should leverage our data.', 'We should use our data.', 'business-jargon', { domain: 'business' }],
+  ['This proves that diet matters.', 'This suggests that diet matters.', 'academic-absolute', { domain: 'academic' }],
+  ['The results were kind of surprising.', 'The results were somewhat surprising.', 'academic-informal', { domain: 'academic' }],
+  ['5 people attended the meeting.', 'Five people attended the meeting.', 'numeral-start'],
+  ['Please read this VERY CAREFULLY before you sign.', 'Please read this very carefully before you sign.', 'all-caps'],
   ['I can\'t attend.', 'I cannot attend.', 'formal-contraction', { tone: 'formal' }],
   ['We gotta finish this.', 'We have to finish this.', 'formal-informal-word', { tone: 'formal' }],
   ['Please purchase the tickets.', 'Please buy the tickets.', 'friendly-formal-word', { tone: 'friendly' }],
@@ -119,7 +190,23 @@ const clean = [
   'It is not good at all.',
   'I have never seen it before.',
   'The tool that people likes is gone.'.replace('likes', 'like'),
-  'She asks what they want.'
+  'She asks what they want.',
+  'The report was written in 2020.',
+  'The data are stored in the cloud.',
+  'Fixed bugs are listed below.',
+  'She was born in Ohio.',
+  'The store is located downtown.',
+  'I was hired by Google.'.replace('hired by Google', 'excited about it'),
+  'Everyone agreed, and the meeting ended early, so we went home and slept.',
+  'Running is good exercise, and it is free.',
+  'We were told to wait.',
+  'The colour of the sky is grey, and the theatre is full.',
+  'One of the students who are absent is sick.',
+  'I have only just arrived.',
+  'The bus is late, and the news is bad.',
+  'The analysis is done.',
+  'Our sales team is great.',
+  'The number of students is rising.'
 ];
 
 let pass = 0, fail = 0;
@@ -135,10 +222,21 @@ for (const input of clean) {
   if (!issues.length) pass++;
   else { fail++; console.log(`FALSE POSITIVE "${input}": ${issues.map((x) => `${x.rule} "${x.underlined}"→${JSON.stringify(x.replacements)}`).join('; ')}`); }
 }
+// domain-specific clean checks
+for (const [input, o] of [['The results suggest that sleep improves memory consolidation.', { domain: 'academic' }], ['Hey! Lol that was so crazy, we should totally do it again.', { domain: 'casual' }]]) {
+  const issues = check(input, o).issues;
+  if (!issues.length) pass++; else { fail++; console.log(`FALSE POSITIVE (${o.domain}) "${input}": ${issues.map((x) => x.rule + ' "' + x.underlined + '"').join('; ')}`); }
+}
+// long sentences: no flag below the limit, a clean split above it
+{
+  const ok35 = 'We reviewed the quarterly numbers with the whole team on Tuesday, and everyone agreed that the new onboarding flow had clearly reduced support tickets.';
+  if (!check(ok35).issues.some((x) => x.rule === 'long-sentence')) pass++; else { fail++; console.log('FAIL long sentence flagged under limit'); }
+}
+
 // advice-only checks
 const advice = [
   ['Walking down the street, the trees looked beautiful.', 'dangling-modifier'],
-  ['I like cats. I like dogs. I like birds. I like fish.', 'repetitive-openings']
+  ['I like cats. I like dogs. I like birds. I like fish.', 'choppy']
 ];
 for (const [input, rule] of advice) {
   const { issues } = check(input, {});

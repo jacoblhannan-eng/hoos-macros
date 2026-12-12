@@ -18,8 +18,10 @@
     grammar: { label: 'Grammar', color: '#e5484d', priority: 1 },
     syntax: { label: 'Sentence structure', color: '#d6409f', priority: 3 },
     punctuation: { label: 'Punctuation & mechanics', color: '#f76b15', priority: 2 },
-    spelling: { label: 'Spelling & word choice', color: '#e5484d', priority: 0 },
-    style: { label: 'Style, clarity & tone', color: '#3e63dd', priority: 5 }
+    spelling: { label: 'Spelling & word choice', color: '#ca244d', priority: 0 },
+    clarity: { label: 'Clarity & conciseness', color: '#3e63dd', priority: 4 },
+    engagement: { label: 'Fluency & engagement', color: '#12a594', priority: 5 },
+    delivery: { label: 'Tone, audience & formatting', color: '#8e4ec6', priority: 6 }
   };
 
   // ---------- helpers ----------
@@ -116,7 +118,7 @@
 
   // ---------- main ----------
   function check(text, options = {}) {
-    const opts = Object.assign({ tone: 'neutral', categories: {}, dictionary: [], ignored: [] }, options);
+    const opts = Object.assign({ tone: 'neutral', domain: 'general', dialect: 'auto', multiline: true, categories: {}, dictionary: [], ignored: [] }, options);
     const enabled = (c) => opts.categories[c] !== false;
     const dict = new Set((opts.dictionary || []).map((w) => w.toLowerCase()));
     const ignored = new Set(opts.ignored || []);
@@ -181,7 +183,11 @@
       o.replacements = [''];
     }
 
-    const sentenceAt = (i) => sentences.find((s) => i >= s.start && i < s.end) || null;
+    const sentenceAt = (i) => {
+      let lo = 0, hi = sentences.length - 1;
+      while (lo <= hi) { const mid = (lo + hi) >> 1, sn = sentences[mid]; if (i < sn.start) hi = mid - 1; else if (i >= sn.end) lo = mid + 1; else return sn; }
+      return null;
+    };
     const isSentenceStart = (i) => { const s = sentenceAt(i); return !!s && s.start === i; };
 
     // ================= SPELLING & WORD CHOICE =================
@@ -259,9 +265,9 @@
     });
 
     // Wordiness, redundancy, clichés
-    phraseRule(D.wordy, { category: 'style', sub: 'Conciseness', rule: 'wordy', title: 'Wordy phrase', message: (w, r) => (r[0] ? `"${w}" can be said in fewer words: "${r[0]}".` : `"${w}" adds length without meaning. Consider removing it.`) });
-    phraseRule(D.redundant, { category: 'spelling', sub: 'Redundancy', rule: 'redundant', title: 'Redundant phrase', message: (w, r) => `"${w}" repeats itself. "${r[0]}" says the same thing.` });
-    phraseRule(D.cliches, { category: 'style', sub: 'Clarity', rule: 'cliche', title: 'Overused expression', message: (w) => `"${w}" is a cliché. A plain, specific phrase is usually stronger.` });
+    phraseRule(D.wordy, { category: 'clarity', sub: 'Wordiness', rule: 'wordy', title: 'Wordy phrase', message: (w, r) => (r[0] ? `"${w}" can be said in fewer words: "${r[0]}".` : `"${w}" adds length without meaning. Consider removing it.`) });
+    phraseRule(D.redundant, { category: 'clarity', sub: 'Redundancy', rule: 'redundant', title: 'Redundant phrase', message: (w, r) => `"${w}" repeats itself. "${r[0]}" says the same thing.` });
+    phraseRule(D.cliches, { category: 'engagement', sub: 'Clichés', rule: 'cliche', title: 'Overused expression', message: (w) => `"${w}" is a cliché. A plain, specific phrase is usually stronger.` });
 
     // very + adjective -> one stronger word (synonyms)
     each(new RegExp('\\b(very|really|extremely|so)\\s+(' + altern(keysOf(D.veryAdj)) + ')\\b', 'gi'), (m, i) => {
@@ -269,7 +275,7 @@
       if (/^so$/i.test(m[1]) && /^\s+that\b/i.test(text.slice(i + m[0].length))) return;
       const nxt = nextWord(text, i + m[0].length);
       if (/^(to|at|about|of|in|for|with|from)$/.test(nxt) && /^(sure|aware|afraid|happy|good|bad|interested)$/i.test(m[2])) {/* still fine */}
-      add({ start: i, end: i + m[0].length, category: 'spelling', sub: 'Synonyms', rule: 'very-adjective', title: 'Use a stronger word', message: `"${m[0]}" relies on an intensifier. A single precise word is more vivid.`, replacements: D.veryAdj[m[2].toLowerCase()].map((r) => matchCase(m[0], r)) });
+      add({ start: i, end: i + m[0].length, category: 'engagement', sub: 'Word choice', rule: 'very-adjective', title: 'Use a stronger word', message: `"${m[0]}" relies on an intensifier. A single precise word is more vivid.`, replacements: D.veryAdj[m[2].toLowerCase()].map((r) => matchCase(m[0], r)) });
     });
     // not + adjective -> antonym
     each(new RegExp('\\b(not)\\s+(' + altern(keysOf(D.notAntonym)) + ')\\b', 'gi'), (m, i) => {
@@ -282,7 +288,7 @@
       add({ start: i, end: i + m[0].length, category: 'spelling', sub: 'Antonyms', rule: 'not-antonym', title: 'Use the antonym', message: `"${m[0]}" can be replaced with its single-word opposite for tighter writing.`, replacements: D.notAntonym[m[2].toLowerCase()].map((r) => matchCase(m[0], r)) });
     });
     // plain language
-    phraseRule(D.plainLanguage, { category: 'style', sub: 'Clarity', rule: 'plain-language', title: 'Use a simpler word', message: (w, r) => `"${w}" sounds stiff. "${r[0]}" means the same thing and reads faster.` });
+    phraseRule(D.plainLanguage, { category: 'clarity', sub: 'Plain language', rule: 'plain-language', title: 'Use a simpler word', message: (w, r) => `"${w}" sounds stiff. "${r[0]}" means the same thing and reads faster.` });
 
     // ================= PUNCTUATION & MECHANICS =================
     // contractions missing apostrophes
@@ -560,13 +566,14 @@
     phraseRule({ "ain't": "isn't" }, { category: 'grammar', sub: 'Verbs', rule: 'aint', title: 'Avoid "ain\'t"', message: '"Ain\'t" is nonstandard. Use "isn\'t", "aren\'t", "am not" or "haven\'t" depending on the subject.' });
 
     // ================= SYNTAX & SENTENCE STRUCTURE =================
+    const domain = opts.domain;
     const subRe = new RegExp('^(' + altern(D.subordinators.map(cap)) + ')\\b', '');
     sentences.forEach((sn, idx) => {
       const t = sn.text;
       const words = wordsIn(t, sn.start);
       // fragment: subordinate clause on its own
       const fm = subRe.exec(t);
-      if (fm && !/,/.test(t) && sn.terminator === '.' && words.length <= 16 && words.length >= 2 && !/^(If so|If not|When so)\b/i.test(t)) {
+      if (fm && domain !== 'creative' && !/,/.test(t) && sn.terminator === '.' && words.length <= 16 && words.length >= 2 && !/^(If so|If not|When so)\b/i.test(t)) {
         const prev = sentences[idx - 1];
         const o = { start: sn.start, end: sn.end - 1, category: 'syntax', sub: 'Sentence fragments', rule: 'fragment-subordinate', title: 'Sentence fragment', message: `"${fm[1]} …" is a dependent clause — it can't stand on its own. Join it to the previous sentence.`, replacements: [] };
         if (prev && prev.terminator === '.' && sn.start - prev.end <= 3 && !/\n/.test(text.slice(prev.end, sn.start))) {
@@ -577,7 +584,7 @@
         add(o);
       }
       const fm2 = /^(Such as|Including|Especially|Like|For instance|Except)\b/.exec(t);
-      if (fm2 && !/,/.test(t.slice(fm2[0].length, fm2[0].length + 1)) && words.length <= 14 && sn.terminator === '.') {
+      if (fm2 && domain !== 'creative' && !/,/.test(t.slice(fm2[0].length, fm2[0].length + 1)) && words.length <= 14 && sn.terminator === '.') {
         const prev = sentences[idx - 1];
         if (prev && prev.terminator === '.' && !/\b(is|are|was|were|has|have|had|will|can|do|does|did)\b/i.test(t)) {
           add({ start: sn.start, end: sn.end - 1, fixStart: prev.end - 1, fixEnd: sn.start + fm2[1].length, category: 'syntax', sub: 'Sentence fragments', rule: 'fragment-example', title: 'Sentence fragment', message: 'This phrase has no main verb, so it can\'t stand alone. Attach it to the previous sentence with a comma.', replacements: [', ' + fm2[1].toLowerCase()] });
@@ -609,46 +616,13 @@
         const pron = m[1];
         add({ start: s, end: s + m[0].length - m[2].length - 1, category: 'syntax', sub: 'Clauses', rule: 'comma-splice', title: 'Comma splice', message: 'Two independent clauses are joined by only a comma. Use a period, a semicolon, or add a conjunction.', replacements: ['. ' + cap(pron), '; ' + (pron === 'I' ? 'I' : pron.toLowerCase()), ', and ' + (pron === 'I' ? 'I' : pron.toLowerCase())] });
       }
-      // dangling modifier
-      const dm = /^(?:(?:After|While|When|Before|Upon)\s+)?([A-Z]?[a-z]+ing|Having\s+\w+|[A-Z][a-z]+ed)\b[^,.;!?]{0,60},\s+(the|it|there|this|my|our|his|her|their|your|a|an)\s+(\w+)/.exec(t);
-      if (dm && !/^(During|Morning|Evening|Nothing|Something|Everything|Anything|According|Including|Regarding|Considering|Concerning|Given|Speaking|Generally|Assuming|Following|Bring|Being|Thing|King|Spring|String|Ring|Wedding|Building|Pudding|Ceiling|Sibling|Feeling|Seeing|Darling|Interesting|Exciting|Amazing|Surprisingly)/.test(dm[1])) {
-        if (!/^(Speed|Need|Red|Bed|Embed|Exceed|Proceed|Seed|Shed|Wed|Indeed|Hundred)$/.test(dm[1])) {
-          const comma = t.indexOf(',');
-          add({ start: sn.start, end: sn.start + comma, category: 'syntax', sub: 'Modifiers', rule: 'dangling-modifier', title: 'Possible dangling modifier', message: `The opening phrase should describe the subject that comes right after the comma ("${dm[2]} ${dm[3]}"). If that's not who is doing the action, rewrite it, e.g. "Walking home, I saw…" instead of "Walking home, the trees…".`, replacements: [] });
-        }
-      }
       // misplaced "only" / "almost": "I only ate" is usually fine, flag "almost" before quantity verbs
       const mo = /\b(almost)\s+(ate|drank|spent|finished|read|lost|won|completed|used|sold)\s+(all|every|the whole|the entire)\b/i.exec(t);
       if (mo) {
         const s = sn.start + mo.index;
         add({ start: s, end: s + mo[0].length, category: 'syntax', sub: 'Modifiers', rule: 'misplaced-modifier', title: 'Misplaced modifier', message: `"${mo[1]}" modifies the word right after it. Placing it before "${mo[3]}" makes the meaning clearer.`, replacements: [mo[2] + ' ' + mo[1].toLowerCase() + ' ' + mo[3]] });
       }
-      // long sentences -> readability
-      if (words.length > 32) {
-        const mid = sn.start + t.length / 2;
-        const splits = [];
-        const sr = /,\s+(and|but|so|yet)\s+(\w+)|;\s+(\w+)/g;
-        let sm;
-        while ((sm = sr.exec(t))) splits.push({ idx: sn.start + sm.index, len: sm[0].length, next: sm[2] || sm[3], conj: sm[1] });
-        const o = { start: sn.start, end: sn.end, category: 'style', sub: 'Readability', rule: 'long-sentence', title: 'Long sentence', message: `This sentence has ${words.length} words. Sentences over ~25 words are harder to follow; consider splitting it.`, replacements: [] };
-        if (splits.length) {
-          splits.sort((a, b) => Math.abs(a.idx - mid) - Math.abs(b.idx - mid));
-          const sp = splits[0];
-          o.fixStart = sp.idx; o.fixEnd = sp.idx + sp.len;
-          const nxt = sp.next === 'I' ? 'I' : cap(sp.next);
-          o.replacements = [sp.conj === 'but' ? '. However, ' + lower1(sp.next === 'I' ? 'I' : sp.next) : sp.conj === 'so' ? '. As a result, ' + (sp.next === 'I' ? 'I' : lower1(sp.next)) : '. ' + nxt];
-          if (sp.next === 'I') o.replacements = o.replacements.map((r) => r.replace(/ i$/, ' I'));
-        }
-        add(o);
-      }
     });
-    // sentence flow: repetitive openings
-    for (let k = 2; k < sentences.length; k++) {
-      const a = wordsIn(sentences[k - 2].text)[0], b = wordsIn(sentences[k - 1].text)[0], c = wordsIn(sentences[k].text, sentences[k].start)[0];
-      if (a && b && c && a.lw === b.lw && b.lw === c.lw && !/^(i)$/.test(c.lw) || (a && b && c && a.lw === 'i' && b.lw === 'i' && c.lw === 'i' && k >= 3 && (wordsIn(sentences[k - 3].text)[0] || {}).lw === 'i')) {
-        add({ start: c.start, end: c.end, category: 'syntax', sub: 'Sentence flow', rule: 'repetitive-openings', title: 'Vary your sentence openings', message: `Several sentences in a row start with "${c.w}". Varying how sentences begin makes the writing flow better — try starting with a transition, a time phrase, or the object.`, replacements: [] });
-      }
-    }
     // sentence start capitalization
     const looksLikeSearch = sentences.length === 1 && !/[.!?]$/.test(text.trim()) && wordsIn(text).length < 6;
     sentences.forEach((sn, idx) => {
@@ -692,65 +666,35 @@
     });
 
     // ================= STYLE, CLARITY & TONE =================
-    // passive voice
-    const partRe = '([a-z]{3,}ed|' + D.irregularParticiples.join('|') + ')';
-    each(new RegExp('\\b(am|is|are|was|were|be|been|being|is being|was being)\\s+(?:(\\w+ly)\\s+)?' + partRe + '\\b(\\s+by\\b)?', 'gi'), (m, i) => {
-      const part = m[3].toLowerCase();
-      if (D.statePastParticiples.has(part)) return;
-      if (/^(need|seed|feed|bed|red|shed|speed|breed|proceed|exceed|succeed|indeed|embed|hundred|sacred|naked|wicked|ragged|rugged|beloved|learned|aged|married|tired|scared)$/.test(part)) return;
-      if (/^\s+(to|that|about|with|in|of)\b/.test(text.slice(i + m[0].length)) && !m[4]) {
-        if (/^(supposed|used|known|said|thought|believed|expected|required|allowed|meant)$/.test(part)) return;
-      }
-      const sn = sentenceAt(i);
-      const o = { start: i, end: i + m[0].length - (m[4] ? m[4].length : 0), category: 'style', sub: 'Passive voice', rule: 'passive-voice', title: 'Passive voice', message: 'Passive voice can hide who is doing the action and adds words. Active voice is usually clearer and more direct.', replacements: [] };
-      // try a rewrite for "<Subj> was/were <part> by <agent>."
-      if (sn && m[4] && /^(was|were)$/i.test(m[1]) && !m[2]) {
-        const subj = text.slice(sn.start, i).trim();
-        const after = text.slice(i + m[0].length, sn.end);
-        const am = /^\s+((?:the|a|an|my|our|his|her|their|your|this|that|these|those)\s+)?([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)?)\s*([.!]?)$/.exec(after);
-        const sw = wordsIn(subj);
-        if (am && sw.length >= 1 && sw.length <= 5 && !/,/.test(subj)) {
-          const P2P = { written: 'wrote', taken: 'took', given: 'gave', seen: 'saw', done: 'did', known: 'knew', shown: 'showed', chosen: 'chose', driven: 'drove', eaten: 'ate', broken: 'broke', spoken: 'spoke', stolen: 'stole', forgotten: 'forgot', begun: 'began', drawn: 'drew', thrown: 'threw', grown: 'grew', blown: 'blew', hidden: 'hid', beaten: 'beat', bitten: 'bit', frozen: 'froze', woken: 'woke', worn: 'wore', torn: 'tore', sung: 'sang', run: 'ran', undertaken: 'undertook' };
-          const past = P2P[part] || m[3];
-          const agent = (am[1] || '') + am[2];
-          const subjLower = /^(The|A|An|My|Our|His|Her|Their|Your|This|That|These|Those)\b/.test(subj) ? lower1(subj) : subj;
-          const agentCap = cap(agent.replace(/^me$/i, 'I').replace(/^him$/i, 'he').replace(/^her$/i, 'she').replace(/^us$/i, 'we').replace(/^them$/i, 'they'));
-          o.start = sn.start; o.end = sn.end - (am[3] ? 1 : 0);
-          o.replacements = [agentCap + ' ' + past + ' ' + subjLower.replace(/^i$/, 'me').replace(/^he$/i, 'him').replace(/^she$/i, 'her').replace(/^we$/i, 'us').replace(/^they$/i, 'them')];
-          o.message = 'This sentence is in the passive voice. Putting the doer first makes it more direct.';
-        }
-      }
-      add(o);
-    });
     // tone-specific
     const tone = opts.tone;
-    if (tone === 'formal') {
-      phraseRule(D.contractions, { category: 'style', sub: 'Tone: formal', rule: 'formal-contraction', title: 'Expand the contraction', message: 'Formal writing usually avoids contractions.', skip: (m) => /’/.test(m[1]) && false });
-      phraseRule(D.informalWords, { category: 'style', sub: 'Tone: formal', rule: 'formal-informal-word', title: 'Informal wording', message: (w, r) => (r[0] ? `"${w}" sounds casual. "${r[0]}" fits a formal tone better.` : `"${w}" is too casual for formal writing.`) });
+    if (tone === 'formal' || domain === 'academic') {
+      phraseRule(D.contractions, { category: 'delivery', sub: 'Tone: formal', rule: 'formal-contraction', title: 'Expand the contraction', message: 'Formal writing usually avoids contractions.', skip: (m) => /’/.test(m[1]) && false });
+      phraseRule(D.informalWords, { category: 'delivery', sub: 'Tone: formal', rule: 'formal-informal-word', title: 'Informal wording', message: (w, r) => (r[0] ? `"${w}" sounds casual. "${r[0]}" fits a formal tone better.` : `"${w}" is too casual for formal writing.`) });
       sentences.forEach((sn) => {
         const m = /^(And|But|So|Plus|Also)\b,?\s+/.exec(sn.text);
         if (m) {
           const map = { And: 'In addition,', But: 'However,', So: 'Therefore,', Plus: 'In addition,', Also: 'Additionally,' };
-          add({ start: sn.start, end: sn.start + m[1].length + (m[0].includes(',') ? 1 : 0), category: 'style', sub: 'Tone: formal', rule: 'formal-start-conjunction', title: 'Formal sentence opening', message: `Starting a sentence with "${m[1]}" reads as conversational. A transition word sounds more formal.`, replacements: [map[m[1]]] });
+          add({ start: sn.start, end: sn.start + m[1].length + (m[0].includes(',') ? 1 : 0), category: 'delivery', sub: 'Tone: formal', rule: 'formal-start-conjunction', title: 'Formal sentence opening', message: `Starting a sentence with "${m[1]}" reads as conversational. A transition word sounds more formal.`, replacements: [map[m[1]]] });
         }
       });
-      each(/!/g, (m, i) => { if (text[i - 1] === '!' || text[i + 1] === '=') return; add({ start: i, end: i + 1, category: 'style', sub: 'Tone: formal', rule: 'formal-exclamation', title: 'Exclamation mark', message: 'Exclamation marks feel emotional or casual in formal writing.', replacements: ['.'] }); });
+      each(/!/g, (m, i) => { if (text[i - 1] === '!' || text[i + 1] === '=') return; add({ start: i, end: i + 1, category: 'delivery', sub: 'Tone: formal', rule: 'formal-exclamation', title: 'Exclamation mark', message: 'Exclamation marks feel emotional or casual in formal writing.', replacements: ['.'] }); });
     }
-    if (tone === 'friendly') {
-      phraseRule(D.formalWords, { category: 'style', sub: 'Tone: friendly', rule: 'friendly-formal-word', title: 'Sounds stiff', message: (w, r) => `"${w}" sounds formal. "${r[0]}" feels warmer and more conversational.` });
+    if (tone === 'friendly' || (domain === 'casual' && tone === 'neutral')) {
+      phraseRule(D.formalWords, { category: 'delivery', sub: 'Tone: friendly', rule: 'friendly-formal-word', title: 'Sounds stiff', message: (w, r) => `"${w}" sounds formal. "${r[0]}" feels warmer and more conversational.` });
       sentences.forEach((sn) => {
         const m = /^(Dear\s+Sir\s+or\s+Madam|To whom it may concern)\b/i.exec(sn.text);
-        if (m) add({ start: sn.start, end: sn.start + m[0].length, category: 'style', sub: 'Tone: friendly', rule: 'friendly-greeting', title: 'Impersonal greeting', message: 'A personal greeting sounds friendlier.', replacements: ['Hi there', 'Hello'] });
+        if (m) add({ start: sn.start, end: sn.start + m[0].length, category: 'delivery', sub: 'Tone: friendly', rule: 'friendly-greeting', title: 'Impersonal greeting', message: 'A personal greeting sounds friendlier.', replacements: ['Hi there', 'Hello'] });
       });
     }
     if (tone === 'persuasive') {
-      phraseRule(Object.fromEntries(D.hedges.map((h) => [h, ['']])), { category: 'style', sub: 'Tone: persuasive', rule: 'persuasive-hedge', title: 'Hedging weakens your point', message: (w) => `"${w}" makes your claim sound uncertain. State it directly to be more persuasive.` });
-      phraseRule({ 'could': 'can', 'would like to': 'want to', 'try to': '', 'should consider': 'should', 'it might be a good idea to': 'you should' }, { category: 'style', sub: 'Tone: persuasive', rule: 'persuasive-weak', title: 'Use more confident wording', message: (w, r) => (r[0] ? `"${r[0]}" sounds more confident than "${w}".` : `"${w}" undercuts the action. Remove it.`), skip: (m, i) => /^could$/i.test(m[1]) && !/^(help|improve|save|increase|reduce|make|give|boost|change|transform|benefit)$/.test(nextWord(text, i + 5)) });
+      phraseRule(Object.fromEntries(D.hedges.map((h) => [h, ['']])), { category: 'delivery', sub: 'Tone: persuasive', rule: 'persuasive-hedge', title: 'Hedging weakens your point', message: (w) => `"${w}" makes your claim sound uncertain. State it directly to be more persuasive.` });
+      phraseRule({ 'could': 'can', 'would like to': 'want to', 'try to': '', 'should consider': 'should', 'it might be a good idea to': 'you should' }, { category: 'delivery', sub: 'Tone: persuasive', rule: 'persuasive-weak', title: 'Use more confident wording', message: (w, r) => (r[0] ? `"${r[0]}" sounds more confident than "${w}".` : `"${w}" undercuts the action. Remove it.`), skip: (m, i) => /^could$/i.test(m[1]) && !/^(help|improve|save|increase|reduce|make|give|boost|change|transform|benefit)$/.test(nextWord(text, i + 5)) });
     }
-    if (tone !== 'friendly') {
+    if (tone !== 'friendly' && domain !== 'casual' && domain !== 'creative') {
       const fillers = tone === 'neutral' ? ['basically', 'literally', 'actually', 'totally'] : D.fillers;
       phraseRule(Object.fromEntries(fillers.map((h) => [h, ['']])), {
-        category: 'style', sub: 'Conciseness', rule: 'filler-word', title: 'Filler word', message: (w) => `"${w}" rarely adds meaning. Cutting it makes the sentence tighter.`,
+        category: 'clarity', sub: 'Conciseness', rule: 'filler-word', title: 'Filler word', message: (w) => `"${w}" rarely adds meaning. Cutting it makes the sentence tighter.`,
         skip: (m, i) => {
           const w = m[1].toLowerCase();
           if (w === 'just' && /^(a|the|as|like|in|about|before|after|now|then|because|enough|right|fine|cause)$/.test(nextWord(text, i + 4))) return true;
@@ -773,10 +717,16 @@
         const prevK = lastSeen.get(lw);
         if (prevK != null && k - prevK <= 12) {
           const syn = D.thesaurus[lw];
-          if (syn) add({ start: wd.start, end: wd.end, category: 'spelling', sub: 'Repetition', rule: 'word-repetition', title: `"${wd.w}" is repeated`, message: `You used "${wd.w}" just ${k - prevK} words ago. A synonym keeps the writing fresh.`, replacements: syn.map((r) => matchCase(wd.w, r)) });
+          if (syn) add({ start: wd.start, end: wd.end, category: 'engagement', sub: 'Repetition', rule: 'word-repetition', title: `"${wd.w}" is repeated`, message: `You used "${wd.w}" just ${k - prevK} words ago. A synonym keeps the writing fresh.`, replacements: syn.map((r) => matchCase(wd.w, r)) });
         }
         lastSeen.set(lw, k);
       });
+    }
+
+    // ================= advanced rule modules =================
+    const ctx = { text, opts, sentences, issues, add, each, phraseRule, extendForRemoval, prevWord, nextWord, nextToken, matchCase, cap, lower1, keepApos, wordsIn, sentenceAt, isSentenceStart, normApos, altern, esc, keysOf, dict, D };
+    for (const r of root.GrammarEngineRules || []) {
+      try { r(ctx); } catch (e) { if (typeof console !== 'undefined') console.warn('[proofmark] rule failed', e); }
     }
 
     // ================= post-processing =================
@@ -790,7 +740,7 @@
     const sorted = issues.filter((x) => !inProt(x.start, x.end) && x.end > x.start).sort((a, b) => pr(a) - pr(b) || (a.end - a.start) - (b.end - b.start));
     // sentence-wide issues only clash through the text they would replace
     const WIDE = new Set(['fragment-subordinate', 'fragment-example', 'long-sentence', 'dangling-modifier']);
-    const span = (x) => (WIDE.has(x.rule) ? (x.replacements.length ? [x.fixStart, x.fixEnd] : null) : [Math.min(x.start, x.fixStart), Math.max(x.end, x.fixEnd)]);
+    const span = (x) => (x.wide ? null : WIDE.has(x.rule) ? (x.replacements.length ? [x.fixStart, x.fixEnd] : null) : [Math.min(x.start, x.fixStart), Math.max(x.end, x.fixEnd)]);
     const kept = [];
     for (const iss of sorted) {
       const a = span(iss);

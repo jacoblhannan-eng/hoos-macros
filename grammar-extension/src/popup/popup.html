@@ -25,7 +25,19 @@
   </section>
 
   <section>
-    <h2>Writing goal</h2>
+    <a class="editor" id="openEditor" href="#"><b>Open the Proofmark editor</b><small>Paste or open a whole document (.docx, .txt, .md) and check it like a word processor. Works for Google Docs text too.</small></a>
+  </section>
+
+  <section>
+    <h2>Audience</h2>
+    <div class="domains" id="domains">
+      <button data-domain="general">General</button>
+      <button data-domain="academic">Academic</button>
+      <button data-domain="business">Business</button>
+      <button data-domain="casual">Casual</button>
+      <button data-domain="creative">Creative</button>
+    </div>
+    <h2 style="margin-top:12px">Tone</h2>
     <div class="tones" id="tones">
       <button data-tone="neutral"><b>Neutral</b><small>General writing</small></button>
       <button data-tone="formal"><b>Formal</b><small>Reports, essays</small></button>
@@ -41,14 +53,18 @@
 
   <section>
     <h2>Options</h2>
+    <label class="row"><span>Spelling variant<small>Keep one variety of English throughout</small></span><select id="dialect"><option value="auto">Match document</option><option value="us">American</option><option value="uk">British</option></select></label>
     <label class="row"><span>Color underlines by category</span><span class="switch small"><input type="checkbox" id="colorByCategory"><span></span></span></label>
     <label class="row"><span>Advanced checks via LanguageTool<small>Sends the text you're editing to api.languagetool.org</small></span><span class="switch small"><input type="checkbox" id="useLanguageTool"><span></span></span></label>
     <div class="row"><span>Personal dictionary <small id="dictCount">0 words</small></span><button id="clearDict" class="link">Clear</button></div>
   </section>
 
-  <footer>Hover a red underline to preview a fix, click it to apply.</footer>
+  <footer>Text fields are checked as soon as a page loads. Hover a red underline to preview a fix, click it to apply.</footer>
   <script src="../engine/data.js"></script>
+  <script src="../engine/data-extra.js"></script>
+  <script src="../engine/morph.js"></script>
   <script src="../engine/engine.js"></script>
+  <script src="../engine/advanced.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

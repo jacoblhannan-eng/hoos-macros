@@ -1,50 +1,54 @@
-/* Proofmark content script: finds the active text field, checks it, draws underlines,
- * shows a hover card with the fix, and applies the fix on click. */
+/* Proofmark content script: finds every editable text field on the page, checks each one as soon
+ * as the page loads (and again as it changes), draws underlines, shows a hover card with the fix,
+ * and applies the fix on click. */
 (function () {
   if (window.__proofmarkLoaded) return;
   window.__proofmarkLoaded = true;
-  if (/^(docs|sheets|slides)\.google\.com$/.test(location.hostname)) return; // canvas-rendered editors
+  if (/^(docs|sheets|slides)\.google\.com$/.test(location.hostname)) return; // canvas-rendered editors: use the Proofmark editor page instead
 
   const Engine = globalThis.GrammarEngine;
   const CATS = Engine.CATEGORIES;
-  const MAX_CHARS = 30000;
+  const MAX_CHARS = 120000;
   const hasChrome = typeof chrome !== 'undefined' && chrome.storage && chrome.storage.sync;
+  const IS_EDITOR_PAGE = !!document.querySelector('meta[name="proofmark-editor"]');
 
   const DEFAULTS = {
-    enabled: true, tone: 'neutral', disabledSites: [], useLanguageTool: false, colorByCategory: false,
-    dictionary: [], categories: { grammar: true, syntax: true, punctuation: true, spelling: true, style: true }
+    enabled: true, tone: 'neutral', domain: 'general', dialect: 'auto', disabledSites: [], useLanguageTool: false, colorByCategory: false,
+    dictionary: [], categories: Object.fromEntries(Object.keys(CATS).map((c) => [c, true]))
   };
   let settings = JSON.parse(JSON.stringify(DEFAULTS));
   const ignored = new Set();
 
-  let field = null;          // active adapter
-  let issues = [];
-  let stats = null;
-  let lastText = '';
-  let ltIssues = [];
-  let rendered = [];         // [{issue, rects:[DOMRect]}]
+  const fields = new Map();  // element -> Field
+  let active = null;         // Field the badge/panel belong to
+  let rendered = [];         // [{field, issue, rects}]
   let hovered = null;
-  let cardIssue = null;
+  let cardIssue = null, cardField = null;
   let panelOpen = false;
-  let checkTimer = 0, ltTimer = 0, hideTimer = 0, showTimer = 0, raf = 0;
+  let hideTimer = 0, showTimer = 0, raf = 0, scanTimer = 0;
 
   // ---------------- settings ----------------
+  function normalize(s) {
+    const out = Object.assign({}, DEFAULTS, s);
+    out.categories = Object.assign({}, DEFAULTS.categories, s.categories);
+    return out;
+  }
   function loadSettings(cb) {
     if (!hasChrome) return cb();
-    chrome.storage.sync.get(DEFAULTS, (s) => { settings = Object.assign({}, DEFAULTS, s, { categories: Object.assign({}, DEFAULTS.categories, s.categories) }); cb(); });
+    chrome.storage.sync.get(DEFAULTS, (s) => { settings = normalize(s); cb(); });
   }
   function saveSettings(patch) {
     Object.assign(settings, patch);
     if (hasChrome) chrome.storage.sync.set(patch);
   }
-  const siteDisabled = () => !settings.enabled || settings.disabledSites.includes(location.hostname);
+  const siteDisabled = () => !settings.enabled || (!IS_EDITOR_PAGE && settings.disabledSites.includes(location.hostname));
   if (hasChrome) chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'sync') return;
     for (const k in changes) settings[k] = changes[k].newValue;
-    settings.categories = Object.assign({}, DEFAULTS.categories, settings.categories);
-    if (siteDisabled()) { detach(); return; }
-    ltIssues = []; lastText = '';
-    if (field) runCheck(true);
+    settings = normalize(settings);
+    if (siteDisabled()) { clearAll(); return; }
+    fields.forEach((f) => { f.ltIssues = []; });
+    scan(); checkAll(true);
   });
 
   // ---------------- UI shell (shadow DOM) ----------------
@@ -223,48 +227,106 @@
     return null;
   }
 
-  // ---------------- attach / detach ----------------
-  const resizeObs = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => scheduleRender()) : null;
-  function attach(el) {
-    if (field && field.el === el) return;
-    detach();
-    if (siteDisabled()) return;
-    mountHost();
-    field = el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' ? TextFieldAdapter(el) : EditableAdapter(el);
-    lastText = ''; ltIssues = [];
-    if (resizeObs) { resizeObs.disconnect(); resizeObs.observe(el); }
-    runCheck(true);
+  // ---------------- discovering fields ----------------
+  const SELECTOR = 'textarea, input:not([type]), input[type="text"], input[type="search"], [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]';
+  function isShown(el) {
+    if (!el.isConnected) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width < 8 || r.height < 8) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== 'hidden' && cs.display !== 'none';
   }
-  function detach() {
-    field = null; issues = []; stats = null; rendered = []; lastText = '';
-    layer.innerHTML = ''; hideCard(true); badge.hidden = true; panel.hidden = true; panelOpen = false;
+  function scan() {
+    if (siteDisabled()) return;
+    const found = new Set();
+    const roots = Array.from(document.querySelectorAll(SELECTOR));
+    if (document.designMode === 'on' && document.body) roots.push(document.body);
+    for (const t of roots) {
+      const el = editableFrom(t);
+      if (el && !found.has(el)) found.add(el);
+    }
+    // drop fields that left the page
+    for (const [el, f] of fields) if (!el.isConnected) removeField(f);
+    for (const el of found) if (!fields.has(el) && isShown(el)) addField(el);
+    if (fields.size) mountHost();
+    queueChecks();
+  }
+  function scheduleScan() { clearTimeout(scanTimer); scanTimer = setTimeout(scan, 400); }
+
+  const resizeObs = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => scheduleRender()) : null;
+  function addField(el) {
+    const isText = el.tagName === 'TEXTAREA' || el.tagName === 'INPUT';
+    const f = {
+      el, adapter: isText ? TextFieldAdapter(el) : EditableAdapter(el), multiline: el.tagName !== 'INPUT',
+      issues: [], stats: null, lastText: null, ltIssues: [], checkTimer: 0, ltTimer: 0
+    };
+    fields.set(el, f);
+    if (resizeObs) resizeObs.observe(el);
+    return f;
+  }
+  function removeField(f) {
+    fields.delete(f.el);
+    if (resizeObs) resizeObs.unobserve(f.el);
+    clearTimeout(f.checkTimer); clearTimeout(f.ltTimer);
+    if (active === f) { active = null; panelOpen = false; panel.hidden = true; }
+    if (cardField === f) hideCard(true);
+    scheduleRender();
+  }
+  function clearAll() {
+    for (const f of Array.from(fields.values())) removeField(f);
+    layer.innerHTML = ''; rendered = []; badge.hidden = true; panel.hidden = true; panelOpen = false; hideCard(true);
+  }
+  function fieldFor(node) {
+    for (let n = node; n; n = n.parentNode || (n.host !== undefined ? n.host : null)) {
+      if (n.nodeType === 1 && fields.has(n)) return fields.get(n);
+      if (n === document) break;
+    }
+    return null;
   }
 
+  // check fields one after another in idle time so a page full of fields doesn't freeze
+  let queue = [];
+  const idle = window.requestIdleCallback || ((cb) => setTimeout(() => cb({ timeRemaining: () => 8 }), 16));
+  function queueChecks() {
+    for (const f of fields.values()) if (f.lastText === null && !queue.includes(f)) queue.push(f);
+    if (queue.length) idle(drain);
+  }
+  function drain(deadline) {
+    while (queue.length && (deadline.timeRemaining() > 2 || queue.length === fields.size)) {
+      const f = queue.shift();
+      if (fields.has(f.el)) runCheck(f, true);
+      if (deadline.timeRemaining() <= 2) break;
+    }
+    if (queue.length) idle(drain);
+  }
+  function checkAll(force) { fields.forEach((f) => runCheck(f, force)); }
+
   // ---------------- checking ----------------
-  function runCheck(force) {
-    if (!field || siteDisabled()) return;
-    if (!field.el.isConnected) { detach(); return; }
-    const text = field.getText();
-    if (!force && text === lastText) { scheduleRender(); return; }
-    const prevText = lastText;
-    lastText = text;
-    if (text.length > MAX_CHARS || !text.trim()) { issues = []; stats = text.trim() ? Engine.computeStats(text, Engine.splitSentences(text)) : null; scheduleRender(); return; }
-    const res = Engine.check(text, { tone: settings.tone, categories: settings.categories, dictionary: settings.dictionary, ignored: Array.from(ignored) });
-    stats = res.stats;
-    if (prevText && ltIssues.length) ltIssues = shiftIssues(ltIssues, prevText, text);
-    issues = Engine.merge(res.issues, ltIssues.filter((i) => settings.categories[i.category] !== false && !ignored.has(i.key)));
+  function runCheck(f, force) {
+    if (siteDisabled() || !fields.has(f.el)) return;
+    if (!f.el.isConnected) { removeField(f); return; }
+    const text = f.adapter.getText();
+    if (!force && text === f.lastText) { scheduleRender(); return; }
+    const prevText = f.lastText || '';
+    f.lastText = text;
+    if (text.length > MAX_CHARS || !text.trim()) { f.issues = []; f.stats = text.trim() ? Engine.computeStats(text, Engine.splitSentences(text)) : null; scheduleRender(); return; }
+    const res = Engine.check(text, { tone: settings.tone, domain: settings.domain, dialect: settings.dialect, multiline: f.multiline, categories: settings.categories, dictionary: settings.dictionary, ignored: Array.from(ignored) });
+    f.stats = res.stats;
+    if (prevText && f.ltIssues.length) f.ltIssues = shiftIssues(f.ltIssues, prevText, text);
+    f.issues = Engine.merge(res.issues, f.ltIssues.filter((i) => settings.categories[i.category] !== false && !ignored.has(i.key)));
+    if (!active && f.issues.length) pickActive();
     scheduleRender();
     if (settings.useLanguageTool && hasChrome) {
-      clearTimeout(ltTimer);
-      ltTimer = setTimeout(() => runLanguageTool(text), 1500);
+      clearTimeout(f.ltTimer);
+      f.ltTimer = setTimeout(() => runLanguageTool(f, text), 1500);
     }
   }
-  function runLanguageTool(text) {
-    if (!field || field.getText() !== text || text.length > 20000) return;
+  function runLanguageTool(f, text) {
+    if (!fields.has(f.el) || f.adapter.getText() !== text || text.length > 20000) return;
     chrome.runtime.sendMessage({ type: 'lt-check', text }, (resp) => {
-      if (chrome.runtime.lastError || !resp || !resp.ok || !field || field.getText() !== text) return;
-      ltIssues = Engine.fromLanguageTool(text, resp.matches);
-      runCheck(true);
+      if (chrome.runtime.lastError || !resp || !resp.ok || !fields.has(f.el) || f.adapter.getText() !== text) return;
+      f.ltIssues = Engine.fromLanguageTool(text, resp.matches);
+      runCheck(f, true);
     });
   }
   // move existing issues after an edit so underlines don't jump while the re-check is pending
@@ -274,79 +336,102 @@
     const aEnd = a.length - s, delta = b.length - a.length;
     return list.filter((i) => Math.max(i.end, i.fixEnd) <= p || Math.min(i.start, i.fixStart) >= aEnd).map((i) => {
       if (i.start < p) return i;
-      return Object.assign({}, i, { start: i.start + delta, end: i.end + delta, fixStart: i.fixStart + delta, fixEnd: i.fixEnd + delta });
+      const o = Object.assign({}, i, { start: i.start + delta, end: i.end + delta, fixStart: i.fixStart + delta, fixEnd: i.fixEnd + delta });
+      if (i.ctxStart != null) { o.ctxStart = i.ctxStart + delta; o.ctxEnd = i.ctxEnd + delta; }
+      return o;
     });
   }
-  function onInput() {
-    if (!field) return;
-    const t = field.getText();
-    if (t !== lastText) { issues = shiftIssues(issues, lastText, t); scheduleRender(); }
-    clearTimeout(checkTimer);
-    checkTimer = setTimeout(() => runCheck(false), 350);
+  function onInput(f) {
+    const t = f.adapter.getText();
+    if (f.lastText !== null && t !== f.lastText) { f.issues = shiftIssues(f.issues, f.lastText, t); scheduleRender(); }
+    clearTimeout(f.checkTimer);
+    f.checkTimer = setTimeout(() => runCheck(f, false), 350);
+  }
+
+  // the badge and panel follow the focused field; otherwise the largest visible field with suggestions
+  function pickActive() {
+    let best = null, bestScore = -1;
+    for (const f of fields.values()) {
+      const vp = f.adapter.viewport();
+      if (vp.bottom < 0 || vp.top > innerHeight || vp.width < 40) continue;
+      const score = (f.issues.length ? 1e9 : 0) + vp.width * vp.height;
+      if (score > bestScore) { best = f; bestScore = score; }
+    }
+    active = best;
   }
 
   // ---------------- rendering ----------------
   function scheduleRender() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); }
   function render() {
-    if (!field) return;
-    const vp = field.viewport();
-    const rectLists = issues.length ? field.rectsFor(issues.map((i) => [i.start, i.end])) : [];
-    rendered = issues.map((issue, k) => ({ issue, rects: rectLists[k] || [] }));
+    if (active && !fields.has(active.el)) active = null;
+    if (!active) pickActive();
+    rendered = [];
     const frag = document.createDocumentFragment();
-    for (const { issue, rects } of rendered) {
-      const color = settings.colorByCategory ? CATS[issue.category].color : '#e5484d';
-      const active = (hovered && hovered.id === issue.id) || (cardIssue && cardIssue.id === issue.id);
-      for (const r of rects) {
-        if (active) {
-          const hl = document.createElement('div');
-          hl.className = 'hl';
-          Object.assign(hl.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', background: hexA(color, 0.16) });
-          frag.appendChild(hl);
+    for (const f of fields.values()) {
+      if (!f.issues.length) continue;
+      const vp = f.adapter.viewport();
+      if (vp.bottom < 0 || vp.top > innerHeight || vp.right < 0 || vp.left > innerWidth || vp.width < 2) continue;
+      const rectLists = f.adapter.rectsFor(f.issues.map((i) => [i.start, i.end]));
+      f.issues.forEach((issue, k) => {
+        const rects = rectLists[k] || [];
+        rendered.push({ field: f, issue, rects });
+        const color = settings.colorByCategory ? (CATS[issue.category] || CATS.grammar).color : '#e5484d';
+        const isActive = (hovered && hovered.id === issue.id) || (cardIssue && cardIssue.id === issue.id);
+        for (const r of rects) {
+          if (isActive) {
+            const hl = document.createElement('div');
+            hl.className = 'hl';
+            Object.assign(hl.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', background: hexA(color, 0.16) });
+            frag.appendChild(hl);
+          }
+          const u = document.createElement('div');
+          u.className = 'ul' + (issue.replacements.length ? '' : ' advice');
+          Object.assign(u.style, { left: r.left + 'px', top: (r.bottom - 2) + 'px', width: r.width + 'px' });
+          u.style.setProperty('--c', color);
+          frag.appendChild(u);
         }
-        const u = document.createElement('div');
-        u.className = 'ul' + (issue.replacements.length ? '' : ' advice');
-        Object.assign(u.style, { left: r.left + 'px', top: (r.bottom - 2) + 'px', width: r.width + 'px' });
-        u.style.setProperty('--c', color);
-        frag.appendChild(u);
-      }
+      });
     }
     layer.replaceChildren(frag);
-    renderBadge(vp);
+    renderBadge();
     if (panelOpen) renderPanel();
     if (cardIssue) {
-      const still = rendered.find((x) => x.issue.id === cardIssue.id) || rendered.find((x) => x.issue.key === cardIssue.key && x.issue.start === cardIssue.start);
+      const still = rendered.find((x) => x.issue.id === cardIssue.id) || rendered.find((x) => x.field === cardField && x.issue.key === cardIssue.key && x.issue.start === cardIssue.start);
       if (!still || !still.rects.length) hideCard(true); else positionCard(still.rects);
     }
   }
   function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
 
-  function renderBadge(vp) {
-    const visible = vp.width > 40 && vp.height > 14 && vp.bottom > 0 && vp.top < innerHeight;
+  function renderBadge() {
+    const f = active;
+    const vp = f && f.adapter.viewport();
+    const visible = !!f && f.lastText !== null && vp.width > 40 && vp.height > 14 && vp.bottom > 0 && vp.top < innerHeight;
     badge.hidden = !visible;
     if (!visible) return;
-    const n = issues.length;
-    const fixable = issues.filter((i) => i.replacements.length).length;
+    const n = f.issues.length;
+    const fixable = f.issues.filter((i) => i.replacements.length).length;
     badge.className = 'badge' + (n ? ' has' : ' ok');
-    badge.innerHTML = n ? `<span>${n}</span>` : CHECK_SVG;
+    badge.innerHTML = n ? `<span>${n > 99 ? '99+' : n}</span>` : CHECK_SVG;
     badge.title = n ? `${n} suggestion${n > 1 ? 's' : ''}${fixable < n ? ` (${fixable} with automatic fixes)` : ''} — click to review` : 'Looks good!';
-    const size = vp.height < 36 ? 18 : 24;
+    const size = vp.height < 36 ? 18 : 26;
     badge.style.width = badge.style.height = size + 'px';
-    badge.style.fontSize = (size < 20 ? 10 : 12) + 'px';
-    badge.style.left = (vp.right - size - 6) + 'px';
-    badge.style.top = (vp.height < 36 ? vp.top + (vp.height - size) / 2 : vp.bottom - size - 6) + 'px';
+    badge.style.fontSize = (size < 20 ? 9 : 11) + 'px';
+    badge.style.left = (Math.min(vp.right, innerWidth) - size - 6) + 'px';
+    badge.style.top = (vp.height < 36 ? vp.top + (vp.height - size) / 2 : Math.min(vp.bottom, innerHeight) - size - 6) + 'px';
   }
 
   // ---------------- hover card ----------------
   // when ranges nest (a word inside a flagged sentence), the narrowest issue wins
   function hitTest(x, y) {
     let best = null;
-    for (const { issue, rects } of rendered) {
-      if (rects.some((r) => x >= r.left - 1 && x <= r.right + 1 && y >= r.top && y <= r.bottom + 3) && (!best || issue.end - issue.start < best.issue.end - best.issue.start)) best = { issue, rects };
+    for (const it of rendered) {
+      const { issue, rects } = it;
+      if (rects.some((r) => x >= r.left - 1 && x <= r.right + 1 && y >= r.top && y <= r.bottom + 3) && (!best || issue.end - issue.start < best.issue.end - best.issue.start)) best = it;
     }
     return best;
   }
   document.addEventListener('mousemove', (e) => {
-    if (!field || !rendered.length) return;
+    if (!rendered.length) return;
     const path = e.composedPath ? e.composedPath() : [];
     if (path.includes(card)) { clearTimeout(hideTimer); return; }
     const hit = hitTest(e.clientX, e.clientY);
@@ -355,7 +440,7 @@
       if (!cardIssue || cardIssue.id !== hit.issue.id) {
         clearTimeout(showTimer);
         hovered = hit.issue; scheduleRender();
-        showTimer = setTimeout(() => showCard(hit.issue, hit.rects), cardIssue ? 0 : 140);
+        showTimer = setTimeout(() => showCard(hit.field, hit.issue, hit.rects), cardIssue ? 0 : 140);
       }
     } else {
       clearTimeout(showTimer);
@@ -364,17 +449,27 @@
     }
   }, { passive: true, capture: true });
 
-  function showCard(issue, rects) {
-    cardIssue = issue; hovered = issue;
-    const cat = CATS[issue.category];
+  // a click on an underline (without moving the mouse first, e.g. touch) also opens the card
+  document.addEventListener('click', (e) => {
+    const path = e.composedPath ? e.composedPath() : [];
+    if (path.includes(host)) return;
+    const hit = rendered.length && hitTest(e.clientX, e.clientY);
+    if (hit && (!cardIssue || cardIssue.id !== hit.issue.id)) showCard(hit.field, hit.issue, hit.rects);
+  }, true);
+
+  function showCard(f, issue, rects) {
+    cardIssue = issue; cardField = f; hovered = issue;
+    if (active !== f) { active = f; }
+    const cat = CATS[issue.category] || CATS.grammar;
     const reps = issue.replacements;
+    const isRewrite = reps.length && (reps[0].length > 40 || issue.ctxStart != null);
     card.innerHTML = `
       <div class="head"><span class="dot" style="background:${cat.color}"></span><span class="cat">${esc(cat.label)}${issue.sub ? ' · ' + esc(issue.sub) : ''}</span><button class="x" title="Close" data-act="close">×</button></div>
       <div class="title">${esc(issue.title)}</div>
-      ${reps.length ? `<button class="preview" data-act="apply" data-k="0" title="Click to apply">${previewHTML(issue, 0)}</button>
-        ${reps.length > 1 ? `<div class="alts"><span>Other options:</span>${reps.slice(1).map((r, k) => `<button class="alt" data-act="apply" data-k="${k + 1}">${r ? esc(r) : '<i>remove</i>'}</button>`).join('')}</div>` : ''}
+      ${reps.length ? `<button class="preview${isRewrite ? ' rewrite' : ''}" data-act="apply" data-k="0" title="Click to apply">${previewHTML(f, issue, 0)}</button>
+        ${reps.length > 1 ? `<div class="alts"><span>${isRewrite ? 'Other rewrites:' : 'Other options:'}</span>${reps.slice(1).map((r, k) => `<button class="alt" data-act="apply" data-k="${k + 1}">${r ? esc(trunc(r, isRewrite ? 46 : 40)) : '<i>remove</i>'}</button>`).join('')}</div>` : ''}
         <div class="hint">Click the suggestion to apply it</div>`
-        : `<div class="preview static">${contextHTML(issue)}</div>`}
+        : `<div class="preview static">${contextHTML(f, issue)}</div>`}
       <div class="msg">${esc(issue.message || '')}</div>
       <div class="actions">
         <button data-act="ignore">Ignore</button>
@@ -388,18 +483,19 @@
   function positionCard(rects) {
     if (!rects.length) return;
     const r = rects[0];
-    const cw = Math.min(340, innerWidth - 16);
+    const cw = Math.min(380, innerWidth - 16);
     card.style.width = cw + 'px';
     const ch = card.offsetHeight || 180;
+    const last = rects[rects.length - 1];
     let left = Math.min(Math.max(8, r.left - 12), innerWidth - cw - 8);
-    let top = r.bottom + 8;
-    if (top + ch > innerHeight - 8) top = Math.max(8, rects[0].top - ch - 8);
+    let top = last.bottom + 8;
+    if (top + ch > innerHeight - 8) top = Math.max(8, r.top - ch - 8);
     card.style.left = left + 'px'; card.style.top = top + 'px';
   }
   function hideCard(immediate) {
     clearTimeout(hideTimer); clearTimeout(showTimer);
     if (!cardIssue && card.hidden) return;
-    cardIssue = null; hovered = null;
+    cardIssue = null; cardField = null; hovered = null;
     card.hidden = true;
     if (!immediate) scheduleRender();
   }
@@ -409,28 +505,33 @@
     const b = e.target.closest('[data-act="apply"]');
     if (!b || !cardIssue) return;
     const pv = card.querySelector('.preview');
-    if (pv && b !== pv) { pv.innerHTML = previewHTML(cardIssue, +b.dataset.k); pv.dataset.k = b.dataset.k; }
+    if (pv && b !== pv) { pv.innerHTML = previewHTML(cardField, cardIssue, +b.dataset.k); pv.dataset.k = b.dataset.k; }
   });
   card.addEventListener('mouseout', (e) => {
     const b = e.target.closest('.alt');
     if (!b || !cardIssue) return;
     const pv = card.querySelector('.preview');
-    if (pv) { pv.innerHTML = previewHTML(cardIssue, 0); pv.dataset.k = '0'; }
+    if (pv) { pv.innerHTML = previewHTML(cardField, cardIssue, 0); pv.dataset.k = '0'; }
   });
   card.addEventListener('click', (e) => {
     const b = e.target.closest('[data-act]');
     if (!b || !cardIssue) return;
-    const issue = cardIssue;
+    const issue = cardIssue, f = cardField;
     const act = b.dataset.act;
     if (act === 'close') hideCard();
-    else if (act === 'apply') { applyFix(issue, +(b.dataset.k || 0)); }
-    else if (act === 'ignore') { ignored.add(issue.key); hideCard(); runCheck(true); }
-    else if (act === 'dict') { saveSettings({ dictionary: settings.dictionary.concat(issue.underlined.toLowerCase()) }); hideCard(); runCheck(true); }
+    else if (act === 'apply') { applyFix(f, issue, +(b.dataset.k || 0)); }
+    else if (act === 'ignore') { ignored.add(issue.key); hideCard(); checkAll(true); }
+    else if (act === 'dict') { saveSettings({ dictionary: settings.dictionary.concat(issue.underlined.toLowerCase()) }); hideCard(); checkAll(true); }
   });
 
-  function contextBounds(issue) {
-    const text = lastText;
+  function contextBounds(f, issue) {
+    const text = f.lastText || '';
     const a = Math.min(issue.start, issue.fixStart), b = Math.max(issue.end, issue.fixEnd);
+    if (issue.ctxStart != null && issue.ctxEnd - issue.ctxStart < 600) {
+      // whole-sentence rewrites: show the full sentence
+      const s = Math.min(issue.ctxStart, a), e = Math.max(issue.ctxEnd, b);
+      return { s, e, pre: false, post: false };
+    }
     let s = Math.max(0, a - 38), e = Math.min(text.length, b + 38);
     const lineStart = text.lastIndexOf('\n', a - 1) + 1, lineEnd = text.indexOf('\n', b);
     s = Math.max(s, lineStart); if (lineEnd !== -1) e = Math.min(e, lineEnd);
@@ -438,62 +539,108 @@
     if (lineEnd === -1 ? e < text.length : e < lineEnd) { const sp = text.lastIndexOf(' ', e); if (sp > b) e = sp; }
     return { s, e, pre: s > lineStart, post: lineEnd === -1 ? e < text.length : e < lineEnd };
   }
-  function previewHTML(issue, k) {
-    const text = lastText;
-    const { s, e, pre, post } = contextBounds(issue);
+  // word-level diff (LCS) so a sentence rewrite shows exactly what moves
+  function wordDiff(a, b) {
+    const A = a.match(/\s+|[\w'’-]+|[^\s\w]/g) || [], B = b.match(/\s+|[\w'’-]+|[^\s\w]/g) || [];
+    if (A.length * B.length > 40000) return [['-', a], ['+', b]];
+    const n = A.length, m = B.length;
+    const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const out = [];
+    const push = (t, s) => { const l = out[out.length - 1]; if (l && l[0] === t) l[1] += s; else out.push([t, s]); };
+    let i = 0, j = 0;
+    while (i < n && j < m) {
+      if (A[i] === B[j]) { push('=', A[i]); i++; j++; }
+      else if (L[i + 1][j] >= L[i][j + 1]) push('-', A[i++]);
+      else push('+', B[j++]);
+    }
+    while (i < n) push('-', A[i++]);
+    while (j < m) push('+', B[j++]);
+    // whitespace-only "=" between changes reads better folded into the change
+    for (let k = 1; k < out.length - 1; k++) if (out[k][0] === '=' && /^\s+$/.test(out[k][1]) && out[k - 1][0] !== '=' && out[k + 1][0] !== '=') { /* keep as is */ }
+    return out;
+  }
+  function previewHTML(f, issue, k) {
+    const text = f.lastText || '';
+    const { s, e, pre, post } = contextBounds(f, issue);
     const rep = issue.replacements[k];
     const del = text.slice(issue.fixStart, issue.fixEnd);
-    // show only the changed part as del/ins by trimming a common prefix/suffix
-    let p = 0; while (p < del.length && p < rep.length && del[p] === rep[p]) p++;
-    let q = 0; while (q < del.length - p && q < rep.length - p && del[del.length - 1 - q] === rep[rep.length - 1 - q]) q++;
-    // expand to word boundaries for readability
-    while (p > 0 && /\w/.test(del[p - 1]) && (/\w/.test(del[p] || '') || /\w/.test(rep[p] || ''))) p--;
-    while (q > 0 && /\w/.test(del[del.length - q]) && (/\w/.test(del[del.length - q - 1] || '') || /\w/.test(rep[rep.length - q - 1] || ''))) q--;
-    const d = del.slice(p, del.length - q), ins = rep.slice(p, rep.length - q);
-    return (pre ? '…' : '') + esc(text.slice(s, issue.fixStart) + del.slice(0, p)) +
-      (d ? `<del>${esc(d)}</del>` : '') + (ins ? `<ins>${esc(ins)}</ins>` : '') +
-      esc(del.slice(del.length - q) + text.slice(issue.fixEnd, e)) + (post ? '…' : '');
+    let body;
+    if (del.length > 30 || rep.length > 30) {
+      const parts = wordDiff(del, rep);
+      const changes = parts.filter((x) => x[0] !== '=' && x[1].trim()).length;
+      if (changes <= 2) {
+        body = parts.map(([t, x]) => (t === '=' ? esc(x) : t === '-' ? (x.trim() ? `<del>${esc(x)}</del>` : esc(x)) : (x.trim() ? `<ins>${esc(x)}</ins>` : esc(x)))).join('');
+      } else {
+        // a reordered sentence: show the new version, new words highlighted, then the original struck through
+        const fresh = parts.filter((x) => x[0] !== '-').map(([t, x]) => (t === '+' && x.trim() ? `<ins>${esc(x)}</ins>` : esc(x))).join('');
+        const pre0 = esc(text.slice(s, issue.fixStart)), post0 = esc(text.slice(issue.fixEnd, e));
+        return `<span class="new">${(pre ? '…' : '') + pre0 + fresh + post0 + (post ? '…' : '')}</span><span class="old">${esc(text.slice(s, e))}</span>`;
+      }
+    } else {
+      // show only the changed part as del/ins by trimming a common prefix/suffix
+      let p = 0; while (p < del.length && p < rep.length && del[p] === rep[p]) p++;
+      let q = 0; while (q < del.length - p && q < rep.length - p && del[del.length - 1 - q] === rep[rep.length - 1 - q]) q++;
+      while (p > 0 && /\w/.test(del[p - 1]) && (/\w/.test(del[p] || '') || /\w/.test(rep[p] || ''))) p--;
+      while (q > 0 && /\w/.test(del[del.length - q]) && (/\w/.test(del[del.length - q - 1] || '') || /\w/.test(rep[rep.length - q - 1] || ''))) q--;
+      const d = del.slice(p, del.length - q), ins = rep.slice(p, rep.length - q);
+      body = esc(del.slice(0, p)) + (d ? `<del>${esc(d)}</del>` : '') + (ins ? `<ins>${esc(ins)}</ins>` : '') + esc(del.slice(del.length - q));
+    }
+    return (pre ? '…' : '') + esc(text.slice(s, issue.fixStart)) + body + esc(text.slice(issue.fixEnd, e)) + (post ? '…' : '');
   }
-  function contextHTML(issue) {
-    const { s, e, pre, post } = contextBounds(issue);
-    const t = lastText;
+  function contextHTML(f, issue) {
+    const { s, e, pre, post } = contextBounds(f, issue);
+    const t = f.lastText || '';
     return (pre ? '…' : '') + esc(t.slice(s, issue.start)) + `<mark>${esc(t.slice(issue.start, issue.end))}</mark>` + esc(t.slice(issue.end, e)) + (post ? '…' : '');
   }
 
-  function applyFix(issue, k) {
-    if (!field) return;
-    const text = field.getText();
-    if (text.slice(issue.fixStart, issue.fixEnd) !== issue.original) { hideCard(); runCheck(true); return; }
+  function applyFix(f, issue, k) {
+    if (!f || !fields.has(f.el)) return;
+    const text = f.adapter.getText();
+    if (text.slice(issue.fixStart, issue.fixEnd) !== issue.original) { hideCard(); runCheck(f, true); return; }
     hideCard(true);
-    field.replace(issue.fixStart, issue.fixEnd, issue.replacements[k]);
-    issues = issues.filter((i) => i.id !== issue.id);
-    onInput();
-    runCheck(true);
+    f.adapter.replace(issue.fixStart, issue.fixEnd, issue.replacements[k]);
+    f.issues = f.issues.filter((i) => i.id !== issue.id);
+    onInput(f);
+    runCheck(f, true);
   }
-  function fixAll() {
-    if (!field) return;
-    const todo = issues.filter((i) => i.replacements.length).sort((a, b) => b.fixStart - a.fixStart);
+  function fixAll(f) {
+    f = f || active;
+    if (!f) return;
+    const todo = f.issues.filter((i) => i.replacements.length).sort((a, b) => b.fixStart - a.fixStart);
     let floor = Infinity;
     for (const i of todo) {
-      if (i.fixEnd > floor) continue;
-      if (field.getText().slice(i.fixStart, i.fixEnd) !== i.original) continue;
-      field.replace(i.fixStart, i.fixEnd, i.replacements[0]);
-      floor = i.fixStart;
+      if (Math.max(i.fixEnd, i.end) > floor) continue;
+      if (f.adapter.getText().slice(i.fixStart, i.fixEnd) !== i.original) continue;
+      f.adapter.replace(i.fixStart, i.fixEnd, i.replacements[0]);
+      floor = Math.min(i.fixStart, i.start);
     }
-    runCheck(true);
+    runCheck(f, true);
   }
 
   // ---------------- panel ----------------
   badge.addEventListener('click', () => { panelOpen = !panelOpen; panel.hidden = !panelOpen; if (panelOpen) renderPanel(); });
+  const DOMAINS = { general: 'General', academic: 'Academic', business: 'Business', casual: 'Casual', creative: 'Creative' };
+  const TONES = { neutral: 'Neutral', formal: 'Formal', friendly: 'Friendly', persuasive: 'Persuasive' };
+  const DIALECTS = { auto: 'Match document', us: 'American', uk: 'British' };
+  const opt = (map, cur) => Object.keys(map).map((k) => `<option value="${k}" ${cur === k ? 'selected' : ''}>${map[k]}</option>`).join('');
   function renderPanel() {
-    if (!field) return;
+    const f = active;
+    if (!f) { panel.hidden = true; panelOpen = false; return; }
+    const issues = f.issues;
     const counts = {};
     issues.forEach((i) => (counts[i.category] = (counts[i.category] || 0) + 1));
     const fixable = issues.filter((i) => i.replacements.length).length;
-    const st = stats || {};
+    const st = f.stats || {};
     const score = st.fleschReadingEase || 0;
+    const listScroll = panel.querySelector('.list') ? panel.querySelector('.list').scrollTop : 0;
     panel.innerHTML = `
       <div class="ph"><b>Proofmark</b><span class="n">${issues.length ? issues.length + ' suggestion' + (issues.length > 1 ? 's' : '') : 'All clear'}</span><button class="x" data-act="close">×</button></div>
+      <div class="goals">
+        <label>Audience<select data-set="domain">${opt(DOMAINS, settings.domain)}</select></label>
+        <label>Tone<select data-set="tone">${opt(TONES, settings.tone)}</select></label>
+        <label>Spelling<select data-set="dialect">${opt(DIALECTS, settings.dialect)}</select></label>
+      </div>
       <div class="cats">${Object.keys(CATS).map((c) => `<div class="cat-row ${settings.categories[c] === false ? 'off' : ''}"><span class="dot" style="background:${CATS[c].color}"></span>${esc(CATS[c].label)}<b>${counts[c] || 0}</b></div>`).join('')}</div>
       <div class="stats">
         <div><small>Readability</small><b>${score}</b><em>${esc(st.readabilityLabel || '—')}</em><div class="bar"><i style="width:${score}%"></i></div></div>
@@ -501,15 +648,13 @@
         <div><small>Words</small><b>${st.words || 0}</b><em>${Math.max(1, Math.round((st.readingTimeSec || 0) / 60))} min read</em></div>
         <div><small>Sounds</small><b class="tone">${esc(st.tone || '—')}</b></div>
       </div>
-      <label class="goal">Writing goal
-        <select data-act="tone">${['neutral', 'formal', 'friendly', 'persuasive'].map((t) => `<option value="${t}" ${settings.tone === t ? 'selected' : ''}>${cap(t)}</option>`).join('')}</select>
-      </label>
-      <div class="list">${issues.map((i, n) => `<button class="item" data-act="item" data-n="${n}"><span class="dot" style="background:${CATS[i.category].color}"></span><span class="it"><b>${esc(i.title)}</b><span>${i.replacements.length ? `<s>${esc(trunc(i.original))}</s> → <u>${esc(trunc(i.replacements[0]) || 'remove')}</u>` : esc(trunc(i.underlined, 50))}</span></span></button>`).join('') || '<div class="empty">No issues found. Nice writing!</div>'}</div>
+      <div class="list">${issues.map((i, n) => `<button class="item" data-act="item" data-n="${n}"><span class="dot" style="background:${(CATS[i.category] || CATS.grammar).color}"></span><span class="it"><b>${esc(i.title)}</b><span>${i.replacements.length ? `<s>${esc(trunc(i.original))}</s> → <u>${esc(trunc(i.replacements[0]) || 'remove')}</u>` : esc(trunc(i.underlined, 50))}</span></span></button>`).join('') || '<div class="empty">No issues found. Nice writing!</div>'}</div>
       ${fixable > 1 ? `<button class="fixall" data-act="fixall">Fix all ${fixable} automatically</button>` : ''}`;
-    const vp = field.viewport();
-    const pw = Math.min(320, innerWidth - 16);
+    const l = panel.querySelector('.list'); if (l) l.scrollTop = listScroll;
+    const vp = f.adapter.viewport();
+    const pw = Math.min(330, innerWidth - 16);
     panel.style.width = pw + 'px';
-    const ph = Math.min(panel.offsetHeight || 420, innerHeight - 16);
+    const ph = Math.min(panel.offsetHeight || 460, innerHeight - 16);
     let left = Math.min(Math.max(8, vp.right - pw), innerWidth - pw - 8);
     let top = vp.bottom + 8;
     if (top + ph > innerHeight - 8) top = Math.max(8, vp.top - ph - 8);
@@ -518,36 +663,48 @@
   }
   panel.addEventListener('click', (e) => {
     const b = e.target.closest('[data-act]');
-    if (!b) return;
+    if (!b || !active) return;
     const act = b.dataset.act;
     if (act === 'close') { panelOpen = false; panel.hidden = true; }
-    else if (act === 'fixall') fixAll();
+    else if (act === 'fixall') fixAll(active);
     else if (act === 'item') {
-      const i = issues[+b.dataset.n];
-      if (i && i.replacements.length) applyFix(i, 0);
-      else if (i) { const r = rendered.find((x) => x.issue.id === i.id); if (r && r.rects.length) showCard(i, r.rects); }
+      const f = active, i = f.issues[+b.dataset.n];
+      if (!i) return;
+      const r = rendered.find((x) => x.issue.id === i.id);
+      if (r && r.rects.length) showCard(f, i, r.rects);
+      else if (i.replacements.length) applyFix(f, i, 0);
+      else scrollToIssue(f, i);
     }
   });
+  function scrollToIssue(f, i) {
+    const rects = f.adapter.rectsFor([[i.start, i.end]])[0];
+    if (!rects || !rects.length) f.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
   panel.addEventListener('mouseover', (e) => {
     const b = e.target.closest('.item');
-    const i = b ? issues[+b.dataset.n] : null;
+    const i = b && active ? active.issues[+b.dataset.n] : null;
     if ((i && i.id) !== (hovered && hovered.id)) { hovered = i; scheduleRender(); }
   });
   panel.addEventListener('change', (e) => {
-    if (e.target.dataset.act === 'tone') { saveSettings({ tone: e.target.value }); runCheck(true); }
+    const k = e.target.dataset.set;
+    if (k) { saveSettings({ [k]: e.target.value }); checkAll(true); }
   });
 
   // ---------------- events ----------------
   document.addEventListener('focusin', (e) => {
     const t = (e.composedPath && e.composedPath()[0]) || e.target;
     if (t === host || (t.getRootNode && t.getRootNode() === shadow)) return;
-    const el = editableFrom(t);
-    if (el) attach(el);
+    let f = fieldFor(t);
+    if (!f) {
+      const el = editableFrom(t);
+      if (el && !siteDisabled()) { f = addField(el); mountHost(); runCheck(f, true); }
+    }
+    if (f && active !== f) { active = f; if (panelOpen) renderPanel(); scheduleRender(); }
   }, true);
   document.addEventListener('input', (e) => {
-    if (!field) return;
     const t = (e.composedPath && e.composedPath()[0]) || e.target;
-    if (t === field.el || field.el.contains(t)) onInput();
+    const f = fieldFor(t);
+    if (f) onInput(f);
   }, true);
   window.addEventListener('scroll', scheduleRender, { passive: true, capture: true });
   window.addEventListener('resize', scheduleRender, { passive: true });
@@ -556,21 +713,42 @@
     const path = e.composedPath ? e.composedPath() : [];
     if (panelOpen && !path.includes(host)) { panelOpen = false; panel.hidden = true; }
   }, true);
+  // new fields (single-page apps, comment boxes that appear later)
+  if (typeof MutationObserver !== 'undefined') {
+    new MutationObserver((muts) => {
+      for (const m of muts) {
+        if (m.type === 'attributes' || [...m.addedNodes].some((n) => n.nodeType === 1 && n !== host) || [...m.removedNodes].some((n) => n.nodeType === 1)) { scheduleScan(); return; }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['contenteditable', 'hidden', 'style', 'class'] });
+  }
   // catch programmatic changes (frameworks setting value, pasted rich text) and layout shifts
   setInterval(() => {
-    if (!field || document.hidden) return;
-    if (!field.el.isConnected) { detach(); return; }
-    if (field.getText() !== lastText) onInput(); else scheduleRender();
-  }, 1000);
+    if (document.hidden || siteDisabled()) return;
+    let changed = false;
+    for (const f of Array.from(fields.values())) {
+      if (!f.el.isConnected) { removeField(f); continue; }
+      if (f.lastText === null) continue;
+      if (f.adapter.getText() !== f.lastText) { onInput(f); changed = true; }
+    }
+    if (!changed) scheduleRender();
+  }, 1200);
 
   loadSettings(() => {
+    if (siteDisabled()) return;
+    scan();
     const a = document.activeElement;
-    const el = a && editableFrom(a);
-    if (el) attach(el);
+    const f = a && fieldFor(a);
+    if (f) active = f;
   });
 
   // test hook for the demo page
-  window.__proofmark = { get issues() { return issues; }, get stats() { return stats; }, applyFix, fixAll, settings: () => settings, setSettings: (p) => { saveSettings(p); runCheck(true); } };
+  window.__proofmark = {
+    get issues() { return active ? active.issues : []; },
+    get stats() { return active ? active.stats : null; },
+    get fields() { return Array.from(fields.values()).map((f) => ({ el: f.el, issues: f.issues })); },
+    applyFix: (i, k) => applyFix(active, i, k || 0), fixAll: () => fixAll(active),
+    settings: () => settings, setSettings: (p) => { saveSettings(p); checkAll(true); }
+  };
 
   // ---------------- utils & styles ----------------
   function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -598,6 +776,9 @@
     .preview { display: block; width: 100%; text-align: left; font: inherit; color: #1c2024; background: #f7f8fa; border: 1px solid #e4e6eb; border-radius: 8px; padding: 8px 10px; cursor: pointer; transition: border-color .1s, background .1s; }
     .preview:hover { border-color: #30a46c; background: #f0faf4; }
     .preview.static { cursor: default; }
+    .preview.rewrite { line-height: 1.55; }
+    .preview .new { display: block; }
+    .preview .old { display: block; margin-top: 6px; padding-top: 6px; border-top: 1px dashed #d9dbe0; font-size: 12.5px; color: #8b8d98; text-decoration: line-through; }
     .preview.static:hover { border-color: #e4e6eb; background: #f7f8fa; }
     del { color: #ce2c31; text-decoration: line-through; text-decoration-thickness: 1.5px; background: #fff0f0; border-radius: 3px; padding: 0 1px; }
     ins { color: #18794e; text-decoration: none; background: #dff3e7; border-radius: 3px; padding: 0 2px; font-weight: 600; }
@@ -630,8 +811,9 @@
     .stats em { font-style: normal; font-size: 11.5px; color: #60646c; }
     .bar { height: 4px; background: #e4e6eb; border-radius: 4px; margin-top: 4px; overflow: hidden; }
     .bar i { display: block; height: 100%; background: linear-gradient(90deg, #e5484d, #f5d90a 50%, #30a46c); }
-    .goal { display: flex; align-items: center; justify-content: space-between; font-size: 13px; margin-bottom: 8px; }
-    .goal select { font: inherit; font-size: 13px; padding: 3px 6px; border-radius: 6px; border: 1px solid #d9dbe0; }
+    .goals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+    .goals label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: #60646c; text-transform: uppercase; letter-spacing: .04em; }
+    .goals select { font: inherit; font-size: 12.5px; text-transform: none; letter-spacing: 0; padding: 3px 4px; border-radius: 6px; border: 1px solid #d9dbe0; color: #1c2024; background: #fff; min-width: 0; }
     .list { display: grid; gap: 4px; max-height: 260px; overflow: auto; }
     .item { display: flex; gap: 8px; align-items: flex-start; text-align: left; font: inherit; border: 1px solid #eef0f3; background: #fff; border-radius: 8px; padding: 6px 8px; cursor: pointer; }
     .item:hover { border-color: #c7cbd1; background: #fafbfc; }
@@ -653,7 +835,7 @@
       .actions { border-color: #34373c; }
       del { background: #3b1a1c; color: #ff8589; } ins { background: #163625; color: #6be09f; } mark { background: #3b1a1c; color: #ff8589; }
       .alt { background: #1f2124; border-color: #245c3e; color: #6be09f; }
-      .goal select { background: #2a2d31; color: #edeef0; border-color: #3a3d42; }
+      .goals select { background: #2a2d31; color: #edeef0; border-color: #3a3d42; }
     }`;
   }
 })();

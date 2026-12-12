@@ -2,15 +2,15 @@
   "manifest_version": 3,
   "name": "Proofmark – Grammar & Style Assistant",
   "short_name": "Proofmark",
-  "version": "1.0.0",
-  "description": "Underlines grammar, punctuation, spelling, sentence-structure and style issues as you type. Hover to preview a fix, click to apply.",
+  "version": "2.0.0",
+  "description": "Checks every text box on a page as it loads: grammar, clarity, fluency, tone and audience fit. Hover to preview a fix, click to apply.",
   "permissions": ["storage", "activeTab"],
   "host_permissions": ["https://api.languagetool.org/*"],
   "background": { "service_worker": "src/background.js" },
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["src/engine/data.js", "src/engine/engine.js", "src/content/content.js"],
+      "js": ["src/engine/data.js", "src/engine/data-extra.js", "src/engine/morph.js", "src/engine/engine.js", "src/engine/advanced.js", "src/content/content.js"],
       "run_at": "document_idle",
       "all_frames": true,
       "match_about_blank": true
