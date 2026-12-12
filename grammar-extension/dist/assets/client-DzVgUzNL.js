@@ -1,0 +1,1 @@
+import{r as e,t}from"./contracts-4vgyciW2.js";async function n(n){let r=await chrome.runtime.sendMessage(n),i=t.safeParse(r);if(i.success)throw Error(i.data.error);return e[n.type].parse(r)}export{n as t};

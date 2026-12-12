@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Proofmark playground</title>
+<style>
+  body { font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 860px; margin: 32px auto; padding: 0 16px; color: #1c2024; }
+  h1 { margin-bottom: 4px; } p.lead { color: #60646c; margin-top: 0; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: #60646c; margin: 28px 0 8px; }
+  textarea, [contenteditable], input, iframe { width: 100%; font: 16px/1.6 Georgia, serif; padding: 12px 14px; border: 1px solid #d0d4da; border-radius: 10px; box-sizing: border-box; }
+  textarea { height: 170px; resize: vertical; }
+  [contenteditable] { min-height: 90px; }
+  iframe { height: 150px; padding: 0; }
+  .scroller { height: 180px; overflow: auto; border: 1px dashed #b9bcc4; border-radius: 10px; padding: 12px; }
+  .scroller .spacer { height: 140px; color: #8b8d98; font-size: 13px; }
+  #long { height: 320px; overflow: auto; }
+  .row { display: flex; gap: 12px; } .row > * { flex: 1; }
+  button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid #d0d4da; background: #fff; cursor: pointer; }
+</style>
+</head>
+<body>
+<h1>Proofmark playground</h1>
+<p class="lead">Every field type the extension supports. Underlines should appear on load without clicking anything.</p>
+
+<h2>Textarea</h2>
+<textarea id="ta">i have went to the store yesterday, however, it was closed. Me and him was really dissapointed. Because we needed some informations about there new products.
+
+The report was written by the intern. In order to save time, we utilize an simple checklist.</textarea>
+
+<h2>Contenteditable (rich text)</h2>
+<div id="ce" contenteditable="true"><p>She don't like when people <b>talks</b> loud. Its not possible to fix this on monday.</p><p>There is many reasons why the plan failed, it is <i>not good</i> at all.</p></div>
+
+<h2>Single-line input</h2>
+<input id="in" type="text" value="Their going to be late becuase of the the traffic.">
+
+<h2>Iframe editor</h2>
+<iframe id="frame" title="iframe editor" srcdoc="<body style='margin:0;font:16px/1.6 Georgia,serif'><div contenteditable='true' style='padding:12px 14px;min-height:110px;outline:none'>The team have finished there work. We was happy with the the results.</div></body>"></iframe>
+
+<h2>Scrollable container</h2>
+<div class="scroller" id="scroller">
+  <div class="spacer">Scroll down: the textarea starts below the fold of this box.</div>
+  <textarea id="ta2">The datas was collected by the researchers last year, and they has published it.</textarea>
+  <div class="spacer"></div>
+</div>
+
+<h2>Added later (detection without focus)</h2>
+<div id="later"><button id="add">Add a comment box</button></div>
+
+<h2>Sensitive fields (must never be checked)</h2>
+<div class="row">
+  <input id="pw" type="password" value="i has went">
+  <input id="cc" autocomplete="cc-number" value="i has went">
+  <input id="otp" autocomplete="one-time-code" value="i has went">
+</div>
+
+<h2>Long document (~10k words)</h2>
+<div id="long" contenteditable="true"></div>
+
+<script>
+  document.getElementById('add').addEventListener('click', () => {
+    const t = document.createElement('textarea');
+    t.id = 'added';
+    t.value = 'This comment were added after the page loaded, and it have a error.';
+    document.getElementById('later').appendChild(t);
+  });
+  const para = 'The committee reviewed the proposal carefully and decided that more research was needed before a final decision could be made. Several members raised concerns about the budget, while others focused on the schedule. In the end, everyone agreed to meet again next month. ';
+  const bad = 'Their was many reasons for the delay, and the team were not happy about it. ';
+  const parts = [];
+  for (let i = 0; i < 250; i++) parts.push('<p>' + para + (i % 10 === 0 ? bad : '') + '</p>');
+  document.getElementById('long').innerHTML = parts.join('');
+</script>
+</body>
+</html>
